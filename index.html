@@ -596,16 +596,17 @@ function itemMenu(id){
  const it=items.get(id);if(!it)return;
  if(it.locked&&!DK){ensureUnlocked('このフォルダを操作するには、パスワードを入力してください。').then(ok=>{if(ok)itemMenu(id)});return}
  const opts=[];
- if(it.type==='folder'&&!it.locked&&!isProtected(it))opts.push({t:'ロックする',f:()=>lockFolder(it)});
- if(it.locked)opts.push({t:'ロックをやめる（保護を解除）',f:()=>unlockFolder(it)});
  if(it.type==='folder')opts.push({t:'名前を変更',f:async()=>{const n=await ask('名前を変更','フォルダ名',it.name);if(n){it.name=n;it.updated=Date.now();put(it);render()}}});
  if(it.type==='image')opts.push({t:'名前を変更',f:async()=>{const n=await ask('画像の名前','名前',it.name);if(n!==null){it.name=n;it.updated=Date.now();put(it);render()}}});
  if(it.type==='link')opts.push({t:'リンク先を開く',f:()=>{const a=document.createElement('a');a.href=it.url;a.target='_blank';a.rel='noopener noreferrer';document.body.appendChild(a);a.click();a.remove()}},{t:'URL・表示名を編集',f:async()=>{const r=await linkDialog(it.name,it.url);if(r){it.url=r.url;it.name=r.name;it.updated=Date.now();put(it);render()}}});
  const inMemo=items.get(it.parent)?.type==='memo';
  opts.push({t:inMemo?'メモから外して別の場所へ移動':'別のフォルダへ移動',f:()=>moveTo(it)});
  const c=cur();
- if(!c.sel&&!inMemo&&(c.v==='list'||(c.v==='home'&&it.parent===ROOT)))opts.push({t:'ここから複数選択',f:()=>{delete c.ro;c.sel=new Set([it.id]);render()}});
+ if(!c.sel&&!inMemo&&(c.v==='list'||(c.v==='home'&&it.parent===ROOT)))opts.push({t:'複数選択',f:()=>{delete c.ro;c.sel=new Set([it.id]);render()}});
  opts.push({t:'削除',dg:true,f:()=>remove(it)});
+ /* ロックはあまり使わないので一番下に置く */
+ if(it.type==='folder'&&!it.locked&&!isProtected(it))opts.push({t:'ロックする',f:()=>lockFolder(it)});
+ if(it.locked)opts.push({t:'ロックをやめる（保護を解除）',f:()=>unlockFolder(it)});
  sheet(dname(it),opts);
 }
 function moveTo(arr){
