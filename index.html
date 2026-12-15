@@ -97,6 +97,12 @@ a.row{color:inherit;text-decoration:none}
 .atb{flex-wrap:wrap}
 .atb button.on{background:#e6efff}
 .dlg input[type=datetime-local]{min-height:44px;-webkit-appearance:none;appearance:none}
+.gt.card{display:flex;flex-direction:column;gap:3px;padding:8px;background:#fff;border:1px solid var(--line);color:var(--ink);text-decoration:none;text-align:left}
+.gt.fo{background:#fff8e6;border-color:#f3e2b5}
+.gt .tic{color:var(--folder);line-height:0}.gt .tic svg{width:26px;height:26px}.gt .tic.lk{color:var(--acc)}
+.gt .tt{font-weight:600;font-size:13px;line-height:1.3;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;overflow-wrap:anywhere}
+.gt .tx{font-size:11px;line-height:1.4;color:var(--sub);display:-webkit-box;-webkit-line-clamp:4;-webkit-box-orient:vertical;overflow:hidden;overflow-wrap:anywhere;white-space:pre-line}
+.gt .du{margin-top:auto;font-size:10px;color:var(--acc);font-weight:600}
 .grid{display:grid;grid-template-columns:repeat(var(--n),minmax(0,1fr));gap:2px;margin:0 0 22px}
 .gt{aspect-ratio:1;position:relative;overflow:hidden;background:var(--line);cursor:pointer;-webkit-touch-callout:none;user-select:none;-webkit-user-select:none}
 .gt img{width:100%;height:100%;object-fit:cover;display:block;pointer-events:none}
@@ -204,7 +210,12 @@ function ordered(a,p,isF){const m=sortOf(p);
  return a.sort((x,y)=>y.updated-x.updated)}
 const folders=p=>ordered(kids(p).filter(x=>x.type==='folder'),p,true);
 /* 手動順の場所に追加・移動した項目は先頭に置く */
-function place(it){if(sortOf(it.parent)!=='manual')return;const f=it.type==='folder';const o=kids(it.parent).filter(x=>x.id!==it.id&&(x.type==='folder')===f).map(x=>x.ord??0);it.ord=Math.min(0,...o)-1}
+/* 手動順の場所に追加・移動した項目は、種類に関係なく先頭に置く */
+function place(it){if(sortOf(it.parent)!=='manual')return;const o=kids(it.parent).filter(x=>x.id!==it.id).map(x=>x.ord??0);it.ord=Math.min(0,...o)-1}
+/* 手動順では、フォルダ・メモ・画像・リンクを1本の順番で並べる。
+   以前の方式（フォルダとそれ以外で別々の順番）から移るときは、今の見た目（フォルダが上）のまま通し番号を振り直す */
+function ensureMixed(p){const P=prefs();P.mixed=P.mixed||{};if(P.mixed[p])return;[...folders(p),...entries(p)].forEach((x,i)=>{if(x.ord!==i){x.ord=i;put(x)}});P.mixed[p]=true;put(P)}
+const mixedList=p=>kids(p).sort((x,y)=>((x.ord??1e15)-(y.ord??1e15))||(y.updated-x.updated));
 const memos=p=>kids(p).filter(x=>x.type==='memo').sort((a,b)=>b.updated-a.updated);
 const entries=p=>ordered(kids(p).filter(x=>x.type!=='folder'),p,false);
 const allMemos=()=>all().filter(x=>x.type==='memo').sort((a,b)=>b.updated-a.updated);
@@ -286,7 +297,15 @@ function row({id,icon,thumb,color,name,sec,cnt,more,act,href}){
  const tag=href?'a':'div',lp=ok&&!S?' lp':'';
  const at=href?`href="${esc(href)}" target="_blank" rel="noopener noreferrer"`:`role="button" tabindex="0" data-a="${act||'open'}"`;
  return `<${tag} class="row${lp}" ${at} data-id="${esc(id)}">${S&&ok?`<span class="ck${S.has(id)?' on':''}"></span>`:''}${thumb?`<img class="th" src="${esc(thumb)}" alt="" loading="lazy">`:`<span class="ico" style="color:${color}">${icon}</span>`}<span class="main"><div class="nm">${esc(name)}</div>${sec?`<div class="sec">${esc(sec)}</div>`:''}</span>${cnt!=null?`<span class="cnt">${cnt}</span>`:''}${S?'':more?`<button class="more" data-a="menu" data-id="${esc(id)}" aria-label="メニュー">⋯</button>`:'<span class="chev">›</span>'}${ok&&!S?'<span class="hdl" aria-hidden="true"><i></i><i></i><i></i></span>':''}</${tag}>`}
-function tile(it){const S=cur().sel,on=S&&S.has(it.id);return `<div class="gt${S?'':' lp'}${on?' on':''}" role="button" tabindex="0" data-a="open" data-id="${esc(it.id)}" aria-label="${esc(dname(it))}"><img src="${esc(it.thumb)}" alt="" loading="lazy">${S?`<span class="ck${on?' on':''}"></span>`:''}</div>`}
+function tile(it){
+ const S=cur().sel,on=S&&S.has(it.id),cls=`gt${S?'':' lp'}${on?' on':''}`,ck=S?`<span class="ck${on?' on':''}"></span>`:'',id=esc(it.id);
+ if(it.type==='image')return `<div class="${cls}" role="button" tabindex="0" data-a="open" data-id="${id}" aria-label="${esc(dname(it))}"><img src="${esc(it.thumb)}" alt="" loading="lazy">${ck}</div>`;
+ if(it.type==='folder')return `<div class="${cls} card fo" role="button" tabindex="0" data-a="folder" data-id="${id}"><span class="tic">${I.folder}</span><span class="tt">${esc(it.name)}</span><span class="tx">${kids(it.id).length}件</span>${ck}</div>`;
+ if(it.type==='link'){const inner=`<span class="tic lk">${I.link}</span><span class="tt">${esc(dname(it))}</span><span class="tx">${esc(host(it.url))}</span>${ck}`;
+  return S?`<div class="${cls} card" role="button" tabindex="0" data-id="${id}">${inner}</div>`:`<a class="${cls} card" href="${esc(it.url)}" target="_blank" rel="noopener noreferrer" data-id="${id}">${inner}</a>`}
+ const body=(it.title.trim()?it.body:(it.body||'').split('\n').slice(1).join('\n')).trim();
+ return `<div class="${cls} card" role="button" tabindex="0" data-a="open" data-id="${id}"><span class="tt">${esc(memoTitle(it))}</span><span class="tx">${esc(body.slice(0,120))}</span>${it.due?`<span class="du">${esc(fmtDue(it.due))}</span>`:''}${ck}</div>`;
+}
 function memoRow(m,showPath){const snip=(m.title.trim()?firstLine(m.body):(m.body||'').split('\n').map(s=>s.trim()).filter(Boolean)[1])||'';const n=kids(m.id).length;return row({id:m.id,icon:I.memo,color:'var(--sub)',name:memoTitle(m),sec:[m.due?'予定 '+fmtDue(m.due):fmt(m.updated),n?'添付'+n:'',showPath?pathOf(m.parent):snip].filter(Boolean).join('　'),more:true,act:'open'})}
 function entryRow(it){
  if(it.type==='memo')return memoRow(it,false);
@@ -319,10 +338,14 @@ function list(c){
  if(id==='all'){vis=allMemos();body=vis.length?grp(vis.map(m=>memoRow(m,true))):'<div class="empty">メモはまだありません。</div>'}
  else if(id==='due'){const u=upcoming(),pd=pastDue();vis=[...u,...pd];
   body=(u.length?`<div class="cap">今日以降</div>`+grp(u.map(m=>memoRow(m,true))):'')+(pd.length?`<div class="cap">過去の予定</div>`+grp(pd.map(m=>memoRow(m,true))):'')+(vis.length?'':'<div class="empty">予定日時を設定したメモがここに並びます。メモを開いて「予定日時」から設定できます。</div>')}
+ else if(sortOf(id)==='manual'){
+  /* 手動：全部を1本の順番で並べる */
+  ensureMixed(id);vis=mixedList(id);
+  body=vis.length?(n?`<div class="grid" data-g="m" style="--n:${n}">${vis.map(tile).join('')}</div>`:grp(vis.map(x=>x.type==='folder'?folderRow(x):entryRow(x)),'m')):'';
+  body+=(vis.length?'':'<div class="empty">空のフォルダです。</div>')}
  else{const fs=id===INBOX?[]:folders(id),es=entries(id);
-  const ims=n?es.filter(x=>x.type==='image'):[],rest=n?es.filter(x=>x.type!=='image'):es;
-  vis=[...fs,...rest,...ims];
-  body=(fs.length?grp(fs.map(folderRow),'f'):'')+(rest.length?grp(rest.map(entryRow),'e'):'')+(ims.length?`<div class="grid" data-g="e" style="--n:${n}">${ims.map(tile).join('')}</div>`:'')+(vis.length?'':'<div class="empty">空のフォルダです。</div>')}
+  vis=[...fs,...es];
+  body=(fs.length?grp(fs.map(folderRow),'f'):'')+(es.length?(n?`<div class="grid" data-g="e" style="--n:${n}">${es.map(tile).join('')}</div>`:grp(es.map(entryRow),'e')):'')+(vis.length?'':'<div class="empty">空のフォルダです。</div>')}
  c.vis=vis.map(x=>x.id);
  const deep=!S&&id!=='all'&&id!=='due'&&id!==INBOX&&ancestors(id).length>1;
  const left=S?`<button class="txb" data-a="selall">${S.size&&S.size===c.vis.length?'選択解除':'すべて選択'}</button>`:backBtn(prevLabel());
@@ -341,7 +364,7 @@ function viewMenu(){
  if(!home&&p!=='all'&&p!=='due')o.push({t:ck(m,'list')+'リスト表示',f:()=>setView(p,'list')},{t:ck(m,'g3')+'グリッド（3列）',f:()=>setView(p,'g3')},{t:ck(m,'g4')+'グリッド（4列）',f:()=>setView(p,'g4')},{t:ck(m,'g5')+'グリッド（5列）',f:()=>setView(p,'g5')});
  sheet(p==='all'||p==='due'?'':'このフォルダの表示と並び順',o);
 }
-function setSort(p,m){const P=prefs();P.sorts=P.sorts||{};P.sorts[p]=m;put(P);render()}
+function setSort(p,m){const P=prefs();P.sorts=P.sorts||{};P.sorts[p]=m;put(P);if(m==='manual')ensureMixed(p);render()}
 function edit(c){
  const m=items.get(c.id);if(!m){back();return}
  app.innerHTML=bar(backBtn(prevLabel()||'戻る'),'',`<button class="ib" data-a="menu" data-id="${esc(m.id)}" aria-label="メニュー" style="font-size:22px">⋯</button>`)+
@@ -601,8 +624,10 @@ function moveDrag(x,y){
 function endDrag(){
  const c=cur(),p=c.v==='home'?ROOT:c.id;drag.el.classList.remove('lift');drag=null;lpAt=Date.now();
  /* 画面に見えている順番を、そのまま手動の並び順として保存する */
- ['f','e'].forEach(g=>[...app.querySelectorAll(`[data-g="${g}"] > [data-id]`)].forEach((n,i)=>{const it=items.get(n.dataset.id);if(it&&it.ord!==i){it.ord=i;put(it)}}));
- if(sortOf(p)!=='manual'){const P=prefs();P.sorts=P.sorts||{};P.sorts[p]='manual';put(P)}
+ [...app.querySelectorAll('[data-g] > [data-id]')].forEach((n,i)=>{const it=items.get(n.dataset.id);if(it&&it.ord!==i){it.ord=i;put(it)}});
+ const P=prefs();P.mixed=P.mixed||{};P.mixed[p]=true;
+ /* 自動順で並べ替えたときは手動順に切り替え、フォルダも混ぜて動かせる画面に作り直す */
+ if(sortOf(p)!=='manual'){P.sorts=P.sorts||{};P.sorts[p]='manual';put(P);render()}else put(P)
 }
 app.addEventListener('touchstart',e=>{
  const t0=e.touches[0];sx=t0.clientX;sy=t0.clientY;lpFired=false;clearTimeout(lp);
