@@ -121,6 +121,8 @@ a.row{color:inherit;text-decoration:none}
 .dfoot .dall{border-top:0;width:auto;flex:none}
 .dhint{font-size:11px;color:var(--sub)}
 .seg.two{grid-template-columns:repeat(2,minmax(0,1fr))}
+.hintb{display:block;margin:-4px 0 10px;color:var(--acc);font-size:14px;min-height:36px}
+.hintt{font-size:14px;color:var(--ink);background:var(--fill);border-radius:8px;padding:8px 10px;margin:-4px 0 10px;text-align:left}
 .grid{display:grid;grid-template-columns:repeat(var(--n),minmax(0,1fr));gap:2px;margin:0 0 22px}
 .gt{aspect-ratio:1;position:relative;overflow:hidden;background:var(--line);cursor:pointer;-webkit-touch-callout:none;user-select:none;-webkit-user-select:none}
 .gt img{width:100%;height:100%;object-fit:cover;display:block;pointer-events:none}
@@ -189,6 +191,7 @@ const I={
  gear:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="12" cy="12" r="3"/><path d="M12 2.5v3M12 18.5v3M2.5 12h3M18.5 12h3M5.3 5.3l2.1 2.1M16.6 16.6l2.1 2.1M5.3 18.7l2.1-2.1M16.6 7.4l2.1-2.1"/></svg>',
  image:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"><rect x="3" y="5" width="18" height="14" rx="2.5"/><circle cx="9" cy="10" r="1.8"/><path d="M4 17l5-4.5 4 3.5 3-2.5 4 3.5"/></svg>',
  link:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M10 14a4.5 4.5 0 0 0 6.4 0l3-3a4.5 4.5 0 0 0-6.4-6.4l-1.2 1.2"/><path d="M14 10a4.5 4.5 0 0 0-6.4 0l-3 3a4.5 4.5 0 0 0 6.4 6.4l1.2-1.2"/></svg>',
+ lock:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"><rect x="5" y="10.5" width="14" height="10" rx="2.5"/><path d="M8.5 10.5V8a3.5 3.5 0 0 1 7 0v2.5"/></svg>',
  cal:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><rect x="3.5" y="5" width="17" height="15.5" rx="2.5"/><path d="M3.5 10h17M8 3v4M16 3v4"/></svg>',
  back:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M15 4l-8 8 8 8"/></svg>'
 };
@@ -202,17 +205,48 @@ let db=null,stack=[{v:'home'}],saveT=null,dirty=null;
 function idb(){return new Promise((res,rej)=>{try{const r=indexedDB.open('memoapp',2);r.onupgradeneeded=()=>{const d=r.result;if(!d.objectStoreNames.contains('items'))d.createObjectStore('items',{keyPath:'id'});if(!d.objectStoreNames.contains('blobs'))d.createObjectStore('blobs')};r.onsuccess=()=>res(r.result);r.onerror=()=>rej(r.error)}catch(e){rej(e)}})}
 function tx(stores,mode,fn){if(!db)return Promise.resolve();return new Promise((res,rej)=>{try{const t=db.transaction(stores,mode);fn(t);t.oncomplete=()=>res();t.onerror=()=>rej(t.error);t.onabort=()=>rej(t.error)}catch(e){rej(e)}})}
 const memBlobs=new Map();
-const put=it=>tx('items','readwrite',t=>t.objectStore('items').put(it)).catch(()=>{});
+/* ---------- 暗号化：ロックしたフォルダの中身は端末内でも暗号化して保存する ----------
+   鍵（DK）はランダムに作り、パスワードから作った鍵で包んで保存する。解除中だけメモリに置く。 */
+let DK=null;
+const encStore=new Map();
+const PLAIN=['id','type','parent','ord','created','updated','locked'];
+const te=new TextEncoder(),tdc=new TextDecoder();
+function b64(buf){const u=buf instanceof Uint8Array?buf:new Uint8Array(buf);let s='';for(let i=0;i<u.length;i+=0x8000)s+=String.fromCharCode.apply(null,u.subarray(i,i+0x8000));return btoa(s)}
+function unb64(x){const r=atob(x),u=new Uint8Array(r.length);for(let i=0;i<r.length;i++)u[i]=r.charCodeAt(i);return u}
+function isProtected(it){let p=it&&it.parent,n=0;while(p&&p!==ROOT&&p!==INBOX&&n++<200){const f=items.get(p);if(!f)return false;if(f.locked)return true;p=f.parent}return false}
+const lockedTree=id=>{const it=items.get(id);return !!it&&(!!it.locked||isProtected(it))};
+async function encItem(it,k){const pay={},rec={};for(const [key,v] of Object.entries(it)){if(PLAIN.includes(key))rec[key]=v;else if(key!=='enc')pay[key]=v}const iv=crypto.getRandomValues(new Uint8Array(12));const ct=await crypto.subtle.encrypt({name:'AES-GCM',iv},k,te.encode(JSON.stringify(pay)));rec.enc={iv:b64(iv),ct:b64(ct)};return rec}
+async function decItem(rec,k){const pt=await crypto.subtle.decrypt({name:'AES-GCM',iv:unb64(rec.enc.iv)},k,unb64(rec.enc.ct));const r={};for(const key of PLAIN)if(key in rec)r[key]=rec[key];return Object.assign(r,JSON.parse(tdc.decode(pt)))}
+const putSeq=new Map();
+async function put(it){
+ try{
+  const n=(putSeq.get(it.id)||0)+1;putSeq.set(it.id,n);
+  if(it.type!=='prefs'&&isProtected(it)){
+   const k=DK;if(!k)return;
+   const rec=await encItem(it,k);if(putSeq.get(it.id)!==n)return;
+   encStore.set(it.id,rec);return await tx('items','readwrite',t=>t.objectStore('items').put(rec));
+  }
+  encStore.delete(it.id);
+  return await tx('items','readwrite',t=>t.objectStore('items').put(it));
+ }catch(e){}
+}
 /* 原寸はBlobのままではなく ArrayBuffer で保存する（iPhoneのSafariではIndexedDB内のBlobが読めなくなることがあるため） */
-async function putBlob(id,b){if(!db){memBlobs.set(id,b);return}const buf=await b.arrayBuffer();return tx('blobs','readwrite',t=>t.objectStore('blobs').put({buf,type:b.type||'image/jpeg'},id))}
-function getBlob(id){if(!db)return Promise.resolve(memBlobs.get(id)||null);return new Promise(res=>{try{const r=db.transaction('blobs').objectStore('blobs').get(id);r.onsuccess=()=>{const v=r.result;res(!v?null:v instanceof Blob?(v.__old=1,v):v.buf?new Blob([v.buf],{type:v.type}):null)};r.onerror=()=>res(null)}catch(e){res(null)}})}
-const delMany=ids=>{ids.forEach(i=>memBlobs.delete(i));return tx(['items','blobs'],'readwrite',t=>ids.forEach(i=>{t.objectStore('items').delete(i);t.objectStore('blobs').delete(i)})).catch(()=>{})};
+async function putBlob(id,b){if(!db){memBlobs.set(id,b);return}const buf=await b.arrayBuffer(),it=items.get(id),type=b.type||'image/jpeg';
+ if(it&&isProtected(it)){const k=DK;if(!k)throw new Error('locked');const iv=crypto.getRandomValues(new Uint8Array(12));const ct=await crypto.subtle.encrypt({name:'AES-GCM',iv},k,buf);return putRawBlob(id,{buf:ct,iv:b64(iv),type,enc:true})}
+ return putRawBlob(id,{buf,type})}
+const putRawBlob=(id,v)=>tx('blobs','readwrite',t=>t.objectStore('blobs').put(v,id));
+function rawBlob(id){return new Promise(res=>{try{const r=db.transaction('blobs').objectStore('blobs').get(id);r.onsuccess=()=>res(r.result||null);r.onerror=()=>res(null)}catch(e){res(null)}})}
+async function getBlob(id){if(!db)return memBlobs.get(id)||null;const v=await rawBlob(id);if(!v)return null;
+ if(v instanceof Blob){v.__old=1;return v}
+ if(v.enc){const k=DK;if(!k)return null;try{return new Blob([await crypto.subtle.decrypt({name:'AES-GCM',iv:unb64(v.iv)},k,v.buf)],{type:v.type})}catch(e){return null}}
+ return v.buf?new Blob([v.buf],{type:v.type}):null}
+const delMany=ids=>{ids.forEach(i=>{memBlobs.delete(i);encStore.delete(i)});return tx(['items','blobs'],'readwrite',t=>ids.forEach(i=>{t.objectStore('items').delete(i);t.objectStore('blobs').delete(i)})).catch(()=>{})};
 function dataToBlob(d){const m=/^data:([^;,]*)(;base64)?,(.*)$/s.exec(d||'');if(!m)return null;const raw=m[2]?atob(m[3]):decodeURIComponent(m[3]);const u=new Uint8Array(raw.length);for(let i=0;i<raw.length;i++)u[i]=raw.charCodeAt(i);return new Blob([u],{type:m[1]||'application/octet-stream'})}
 const blobToData=b=>new Promise(res=>{const r=new FileReader();r.onload=()=>res(r.result);r.onerror=()=>res(null);r.readAsDataURL(b)});
 /* 旧形式（画像を items に直接保存）を新形式へ移す */
 async function migrate(){for(const it of all()){if(it.type==='image'&&it.src&&!it.thumb){const b=dataToBlob(it.src);if(!b)continue;const t=await makeThumb(b);await putBlob(it.id,b);Object.assign(it,t||{},{size:b.size});delete it.src;await put(it)}}}
 async function load(){
- try{db=await idb();await new Promise((res,rej)=>{const r=db.transaction('items').objectStore('items').getAll();r.onsuccess=()=>{r.result.forEach(x=>items.set(x.id,x));res()};r.onerror=()=>rej(r.error)})}catch(e){db=null}
+ try{db=await idb();await new Promise((res,rej)=>{const r=db.transaction('items').objectStore('items').getAll();r.onsuccess=()=>{r.result.forEach(x=>{items.set(x.id,x);if(x.enc)encStore.set(x.id,x)});res()};r.onerror=()=>rej(r.error)})}catch(e){db=null}
  try{await migrate()}catch(e){}
  try{navigator.storage&&navigator.storage.persist&&navigator.storage.persist()}catch(e){}
 }
@@ -236,10 +270,11 @@ function ensureMixed(p){const P=prefs();P.mixed=P.mixed||{};if(P.mixed[p])return
 const mixedList=p=>kids(p).sort((x,y)=>((x.ord??1e15)-(y.ord??1e15))||(y.updated-x.updated));
 const memos=p=>kids(p).filter(x=>x.type==='memo').sort((a,b)=>b.updated-a.updated);
 const entries=p=>ordered(kids(p).filter(x=>x.type!=='folder'),p,false);
-const allMemos=()=>all().filter(x=>x.type==='memo').sort((a,b)=>b.updated-a.updated);
+/* ロックしたフォルダの中身は、横断検索・すべてのメモ・予定には出さない */
+const allMemos=()=>all().filter(x=>x.type==='memo'&&!x.enc&&!isProtected(x)).sort((a,b)=>b.updated-a.updated);
 const firstLine=b=>(b||'').split('\n').map(s=>s.trim()).find(Boolean)||'';
 const memoTitle=m=>m.title.trim()||firstLine(m.body)||'新規メモ';
-const dname=it=>it.type==='folder'?it.name:it.type==='memo'?memoTitle(it):it.type==='image'?(it.name||'画像'):(it.name||it.url);
+const dname=it=>it.enc?'ロック中の項目':it.type==='folder'?(it.name||''):it.type==='memo'?memoTitle(it):it.type==='image'?(it.name||'画像'):(it.name||it.url);
 function ancestors(id){const out=[];let p=id;while(p&&p!==ROOT&&p!==INBOX){const f=items.get(p);if(!f||f.type!=='folder')break;out.unshift(f);p=f.parent}return out}
 function pathOf(parent){if(parent===INBOX)return '未分類';if(parent===ROOT)return 'ホーム';const p=items.get(parent);if(p&&p.type==='memo')return pathOf(p.parent)+' ＞ '+memoTitle(p);return ancestors(parent).map(f=>f.name).join(' ＞ ')}
 function descendants(id){const out=[];const walk=p=>kids(p).forEach(k=>{out.push(k);walk(k.id)});walk(id);return out}
@@ -254,7 +289,7 @@ function makeThumb(blob){return new Promise(async res=>{
  img.src=url;
 })}
 const pick=document.getElementById('pick');let pickTo=null,busy=false;
-function addImages(parent){flush();pickTo=parent;pick.click()}
+function addImages(parent){flush();pickTo=parent;pickerBusy=true;pick.click()}
 pick.onchange=async()=>{
  const fs=[...pick.files];pick.value='';if(!fs.length||!pickTo||busy)return;busy=true;let ng=0;
  for(let i=0;i<fs.length;i++){
@@ -262,9 +297,9 @@ pick.onchange=async()=>{
   const f=fs[i];
   try{const b=new Blob([await f.arrayBuffer()],{type:f.type||'image/jpeg'});const t=await makeThumb(b);if(!t){ng++;continue}
    const now=Date.now(),it={id:uid(),type:'image',parent:pickTo,name:'',thumb:t.thumb,w:t.w,h:t.h,size:b.size,created:now,updated:now};place(it);
-   await putBlob(it.id,b);items.set(it.id,it);await put(it)}catch(e){ng++}
+   items.set(it.id,it);try{await putBlob(it.id,b)}catch(e){items.delete(it.id);throw e}await put(it)}catch(e){ng++}
  }
- busy=false;close();touch(pickTo);render();
+ busy=false;pickerBusy=false;close();touch(pickTo);render();
  if(ng)info('一部を取り込めませんでした',`${ng}枚の画像を読み込めませんでした。端末の空き容量も確認してください。`);
 };
 async function addLink(parent){flush();const r=await linkDialog('','');if(!r)return;const t=Date.now();const it={id:uid(),type:'link',parent,name:r.name,url:r.url,created:t,updated:t};place(it);items.set(it.id,it);put(it);touch(parent);render()}
@@ -318,7 +353,7 @@ function row({id,icon,thumb,color,name,sec,cnt,more,act,href}){
 function tile(it){
  const S=cur().sel,on=S&&S.has(it.id),cls=`gt${S?'':' lp'}${on?' on':''}`,ck=S?`<span class="ck${on?' on':''}"></span>`:'',id=esc(it.id);
  if(it.type==='image')return `<div class="${cls}" role="button" tabindex="0" data-a="open" data-id="${id}" aria-label="${esc(dname(it))}"><img src="${esc(it.thumb)}" alt="" loading="lazy">${ck}</div>`;
- if(it.type==='folder')return `<div class="${cls} card fo" role="button" tabindex="0" data-a="folder" data-id="${id}"><span class="tic">${I.folder}</span><span class="tt">${esc(it.name)}</span><span class="tx">${kids(it.id).length}件</span>${ck}</div>`;
+ if(it.type==='folder')return `<div class="${cls} card fo" role="button" tabindex="0" data-a="folder" data-id="${id}"><span class="tic"${it.locked?' style="color:var(--ink)"':''}>${it.locked?I.lock:I.folder}</span><span class="tt">${esc(it.name)}</span><span class="tx">${it.locked&&!DK?'ロック中':kids(it.id).length+'件'}</span>${ck}</div>`;
  if(it.type==='link'){const inner=`<span class="tic lk">${I.link}</span><span class="tt">${esc(dname(it))}</span><span class="tx">${esc(host(it.url))}</span>${ck}`;
   return S?`<div class="${cls} card" role="button" tabindex="0" data-id="${id}">${inner}</div>`:`<a class="${cls} card" href="${esc(it.url)}" target="_blank" rel="noopener noreferrer" data-id="${id}">${inner}</a>`}
  const body=(it.title.trim()?it.body:(it.body||'').split('\n').slice(1).join('\n')).trim();
@@ -330,7 +365,7 @@ function entryRow(it){
  if(it.type==='image')return row({id:it.id,thumb:it.thumb,name:dname(it),sec:fmt(it.updated)+'　画像',more:true,act:'open'});
  return row({id:it.id,icon:I.link,color:'var(--acc)',name:dname(it),sec:host(it.url),more:true,href:it.url});
 }
-function folderRow(f){return row({id:f.id,icon:I.folder,color:'var(--folder)',name:f.name,cnt:kids(f.id).length,more:true,act:'folder'})}
+function folderRow(f){const lk=!!f.locked;return row({id:f.id,icon:lk?I.lock:I.folder,color:lk?'var(--ink)':'var(--folder)',name:f.name,cnt:lk&&!DK?null:kids(f.id).length,more:true,act:'folder'})}
 
 function render(){const c=cur();app.classList.toggle('ro',!!c.ro);if(c.v!=='img')dropFull();({home,list,edit,search,settings,img})[c.v](c);if(c.v==='search'){const q=document.getElementById('q');if(q&&document.activeElement!==q){q.focus();const l=q.value.length;q.setSelectionRange(l,l)}}}
 
@@ -413,7 +448,7 @@ const prefs=()=>{let p=items.get('__prefs');if(!p){p={id:'__prefs',type:'prefs',
 const viewOf=id=>prefs().views[id]||'list';
 function setView(id,v){const p=prefs();p.views[id]=v;put(p);render()}
 function list(c){
- const id=c.id;if(id!=='all'&&id!=='due'&&id!==INBOX&&!items.has(id)){back();return}
+ const id=c.id;if(id!=='all'&&id!=='due'&&id!==INBOX&&(!items.has(id)||(lockedTree(id)&&!DK))){stack=[{v:'home'}];render();return}
  const S=c.sel,mode=id==='all'||id==='due'?'list':viewOf(id),n={g3:3,g4:4,g5:5}[mode];
  const grp=(a,g)=>`<div class="grp"${g?` data-g="${g}"`:''}>${a.join('')}</div>`;
  let body='',vis=[];
@@ -523,7 +558,7 @@ function remindSettings(){const P=prefs(),n=P.backupEvery||0;
  return `<div class="cap">バックアップのリマインド</div><div class="seg" role="group" aria-label="リマインドの間隔">${opt.map(([v,t])=>`<button data-a="remind" data-n="${v}" aria-pressed="${n===v}">${t}</button>`).join('')}</div><div class="note">前回のバックアップ：${last}<br>設定した間隔が過ぎると、アプリを開いたときにホーム画面でお知らせします（アプリを閉じている間の通知はできません）。</div>`}
 function settings(){
  const k=t=>all().filter(x=>x.type===t).length;
- app.innerHTML=bar(backBtn('フォルダ'),'設定','')+`<h1>設定</h1><div class="cap">バックアップ（フォルダ ${k('folder')}・メモ ${k('memo')}・画像 ${k('image')}・リンク ${k('link')}）</div><div class="btnrow"><button class="pill" data-a="export">書き出す</button><button class="pill" data-a="copy">JSONをコピー</button><button class="pill" data-a="import">ファイルから復元</button><button class="pill" data-a="paste">貼り付けて復元</button></div>${badgeSettings()}${remindSettings()}<div class="note">「書き出す」はフォルダ構造、メモ、画像、リンクをまとめた1つのJSONファイルを作ります。iPhoneでは共有メニューから「"ファイル"に保存」を選べます。書き出せない環境では「JSONをコピー」を使い、メモアプリなどに貼り付けて保管してください。復元すると、今あるデータは置き換わります。</div><div class="note">データ保存：${db?'端末内（IndexedDB）':'利用不可（一時保存のみ）'}　画像の合計 ${mb(all().reduce((s,x)=>s+(x.type==='image'?x.size||0:0),0))||'0KB'}<br>画像は原寸のまま保存し、一覧には小さなサムネイルを表示します。写真アプリとは別のコピーなので、その分の容量を使います。</div>`;}
+ app.innerHTML=bar(backBtn('フォルダ'),'設定','')+`<h1>設定</h1><div class="cap">バックアップ（フォルダ ${k('folder')}・メモ ${k('memo')}・画像 ${k('image')}・リンク ${k('link')}）</div><div class="btnrow"><button class="pill" data-a="export">書き出す</button><button class="pill" data-a="copy">JSONをコピー</button><button class="pill" data-a="import">ファイルから復元</button><button class="pill" data-a="paste">貼り付けて復元</button></div>${lockSettings()}${badgeSettings()}${remindSettings()}<div class="note">「書き出す」はフォルダ構造、メモ、画像、リンクをまとめた1つのJSONファイルを作ります。iPhoneでは共有メニューから「"ファイル"に保存」を選べます。書き出せない環境では「JSONをコピー」を使い、メモアプリなどに貼り付けて保管してください。復元すると、今あるデータは置き換わります。</div><div class="note">データ保存：${db?'端末内（IndexedDB）':'利用不可（一時保存のみ）'}　画像の合計 ${mb(all().reduce((s,x)=>s+(x.type==='image'?x.size||0:0),0))||'0KB'}<br>画像は原寸のまま保存し、一覧には小さなサムネイルを表示します。写真アプリとは別のコピーなので、その分の容量を使います。</div>`;}
 
 /* ---------- sheets & dialogs ---------- */
 const ov=document.getElementById('ov');
@@ -559,7 +594,10 @@ function info(title,msg,extra){ov.innerHTML=`<div class="dlg"><h3>${esc(title)}<
 /* ---------- item actions ---------- */
 function itemMenu(id){
  const it=items.get(id);if(!it)return;
+ if(it.locked&&!DK){ensureUnlocked('このフォルダを操作するには、パスワードを入力してください。').then(ok=>{if(ok)itemMenu(id)});return}
  const opts=[];
+ if(it.type==='folder'&&!it.locked&&!isProtected(it))opts.push({t:'ロックする',f:()=>lockFolder(it)});
+ if(it.locked)opts.push({t:'ロックをやめる（保護を解除）',f:()=>unlockFolder(it)});
  if(it.type==='folder')opts.push({t:'名前を変更',f:async()=>{const n=await ask('名前を変更','フォルダ名',it.name);if(n){it.name=n;it.updated=Date.now();put(it);render()}}});
  if(it.type==='image')opts.push({t:'名前を変更',f:async()=>{const n=await ask('画像の名前','名前',it.name);if(n!==null){it.name=n;it.updated=Date.now();put(it);render()}}});
  if(it.type==='link')opts.push({t:'リンク先を開く',f:()=>{const a=document.createElement('a');a.href=it.url;a.target='_blank';a.rel='noopener noreferrer';document.body.appendChild(a);a.click();a.remove()}},{t:'URL・表示名を編集',f:async()=>{const r=await linkDialog(it.name,it.url);if(r){it.url=r.url;it.name=r.name;it.updated=Date.now();put(it);render()}}});
@@ -576,14 +614,24 @@ function moveTo(arr){
  const same=p=>arr.every(x=>x.parent===p),opts=[];
  if(!hasF)opts.push({t:'未分類',l:true,ic:`<span class="ico" style="color:var(--acc)">${I.inbox}</span>`,dis:same(INBOX),f:()=>doMove(arr,INBOX)});
  if(!hasO)opts.push({t:'ホーム（最上位）',l:true,ic:`<span class="ico" style="color:var(--acc)">${I.all}</span>`,dis:same(ROOT),f:()=>doMove(arr,ROOT)});
- const walk=(p,d)=>folders(p).forEach(f=>{if(bad.has(f.id))return;opts.push({t:f.name,l:true,pad:d,ic:`<span class="ico" style="color:var(--folder)">${I.folder}</span>`,dis:same(f.id),f:()=>doMove(arr,f.id)});walk(f.id,d+1)});
+ const walk=(p,d)=>folders(p).forEach(f=>{if(bad.has(f.id)||f.enc)return;opts.push({t:f.name,l:true,pad:d,ic:f.locked?`<span class="ico">${I.lock}</span>`:`<span class="ico" style="color:var(--folder)">${I.folder}</span>`,dis:same(f.id),f:()=>doMove(arr,f.id)});walk(f.id,d+1)});
  walk(ROOT,0);
  if(!opts.some(o=>!o.dis))opts.push({t:'（移動できるフォルダがありません）',l:true,dis:true,f:()=>{}});
  sheet(arr.length>1?`${arr.length}件の移動先を選択`:'移動先を選択',opts);
 }
-function doMove(arr,p){flush();arr.forEach(it=>{touch(it.parent);it.parent=p;it.updated=Date.now();place(it);put(it)});delete cur().sel;render()}
+async function doMove(arr,p){flush();
+ /* ロックしたフォルダとの間で移動すると、暗号化する／元に戻す必要がある */
+ const tgt=p!==ROOT&&p!==INBOX&&lockedTree(p);
+ if((tgt||arr.some(x=>isProtected(x)))&&!DK&&!await ensureUnlocked('ロックしたフォルダとの間で移動するには、パスワードを入力してください。'))return;
+ const before=new Map(),every=[];arr.forEach(it=>[it,...descendants(it.id)].forEach(d=>{before.set(d.id,isProtected(d));every.push(d)}));
+ arr.forEach(it=>{touch(it.parent);it.parent=p;it.updated=Date.now();place(it)});
+ const changed=every.filter(d=>isProtected(d)!==before.get(d.id));
+ arr.filter(x=>!changed.includes(x)).forEach(put);
+ if(changed.length)await reprotect(changed,'移動中');
+ delete cur().sel;render()}
 function remove(it){return removeMany([it])}
 async function removeMany(arr){
+ if(arr.some(x=>x.locked)&&!await askPassword('ロックしたフォルダを削除するには、パスワードを入力してください。'))return;
  const ids=new Set();arr.forEach(it=>{ids.add(it.id);descendants(it.id).forEach(d=>ids.add(d.id))});
  const extra=ids.size-arr.length,one=arr.length===1?arr[0]:null;
  const msg=one?(one.type==='folder'?`「${one.name}」と中の${extra}件の項目を削除します。`:extra?`「${dname(one)}」と添付${extra}件を削除します。`:`「${dname(one)}」を削除します。`):`選択した${arr.length}件${extra?`（中の項目・添付を含め計${ids.size}件）`:''}を削除します。`;
@@ -608,9 +656,15 @@ function crumb(){
 /* ---------- backup ---------- */
 /* バックアップ：画像の原寸も含める（容量が大きくなる。後でZIP形式に移行予定） */
 async function dump(){
+ /* ロックしたフォルダの中身は暗号化したまま書き出す（復元しても同じパスワードが必要） */
  const blobs={},imgs=all().filter(x=>x.type==='image');
- for(let i=0;i<imgs.length;i++){progress(`書き出し準備中 ${i+1}/${imgs.length}`);const b=await getBlob(imgs[i].id);if(b)blobs[imgs[i].id]=await blobToData(b)}
- close();return JSON.stringify({app:'memo-pwa',version:2,exportedAt:new Date().toISOString(),items:all(),blobs});
+ for(let i=0;i<imgs.length;i++){progress(`書き出し準備中 ${i+1}/${imgs.length}`);const id=imgs[i].id;
+  if(!db){const b=memBlobs.get(id);if(b)blobs[id]=await blobToData(b);continue}
+  const v=await rawBlob(id);if(!v)continue;
+  if(v instanceof Blob)blobs[id]=await blobToData(v);
+  else if(v.enc)blobs[id]={enc:1,iv:v.iv,type:v.type,data:b64(v.buf)};
+  else blobs[id]=await blobToData(new Blob([v.buf],{type:v.type}))}
+ close();return JSON.stringify({app:'memo-pwa',version:3,exportedAt:new Date().toISOString(),items:all().map(x=>encStore.get(x.id)||x),blobs});
 }
 async function exportFile(){
  flush();const d=new Date(),name=`memo-backup-${d.getFullYear()}-${p2(d.getMonth()+1)}-${p2(d.getDate())}.json`;
@@ -645,13 +699,79 @@ function pasteRestore(){
 async function restore(data){
  const ok=await confirmBox('復元しますか？',`${data.items.length}件の項目で、今のデータをすべて置き換えます。`,'置き換える');if(!ok)return;
  progress('復元中…');
- items.clear();memBlobs.clear();data.items.forEach(x=>{if(x&&x.id&&x.type)items.set(x.id,x)});
+ DK=null;encStore.clear();items.clear();memBlobs.clear();data.items.forEach(x=>{if(x&&x.id&&x.type){items.set(x.id,x);if(x.enc)encStore.set(x.id,x)}});
  await tx(['items','blobs'],'readwrite',t=>{t.objectStore('items').clear();t.objectStore('blobs').clear();items.forEach(x=>t.objectStore('items').put(x))}).catch(()=>{});
  const bl=data.blobs||{};const ims=all().filter(x=>x.type==='image');
- for(let i=0;i<ims.length;i++){const it=ims[i];progress(`画像を復元中 ${i+1}/${ims.length}`);const b=dataToBlob(bl[it.id]);if(b){await putBlob(it.id,b).catch(()=>{});if(!it.thumb){Object.assign(it,await makeThumb(b)||{},{size:b.size});put(it)}}}
+ for(let i=0;i<ims.length;i++){const it=ims[i],v=bl[it.id];progress(`画像を復元中 ${i+1}/${ims.length}`);
+  try{if(v&&typeof v==='object'&&v.enc){if(db)await putRawBlob(it.id,{buf:unb64(v.data).buffer,iv:v.iv,type:v.type,enc:true});continue}
+   const b=dataToBlob(v);if(!b)continue;if(db)await putRawBlob(it.id,{buf:await b.arrayBuffer(),type:b.type});else memBlobs.set(it.id,b);
+   if(!it.thumb&&!it.enc){Object.assign(it,await makeThumb(b)||{},{size:b.size});put(it)}}catch(e){}}
  try{await migrate()}catch(e){}
  close();stack=[{v:'home'}];render();info('復元しました',`${items.size}件の項目を読み込みました。`);
 };
+
+/* ---------- パスワード保護 ---------- */
+let pickerBusy=false;
+addEventListener('focus',()=>setTimeout(()=>{if(!busy)pickerBusy=false},1500));
+const PBK=310000;
+async function kek(pw,salt){const base=await crypto.subtle.importKey('raw',te.encode(pw),'PBKDF2',false,['deriveKey']);return crypto.subtle.deriveKey({name:'PBKDF2',salt,iterations:PBK,hash:'SHA-256'},base,{name:'AES-GCM',length:256},false,['encrypt','decrypt'])}
+async function openRaw(pw){const L=prefs().lock;if(!L)return null;try{const k=await kek(pw,unb64(L.salt));return new Uint8Array(await crypto.subtle.decrypt({name:'AES-GCM',iv:unb64(L.iv)},k,unb64(L.wrapped)))}catch(e){return null}}
+async function wrapRaw(pw,raw,hint){const salt=crypto.getRandomValues(new Uint8Array(16)),iv=crypto.getRandomValues(new Uint8Array(12));const k=await kek(pw,salt);const w=await crypto.subtle.encrypt({name:'AES-GCM',iv},k,raw);const P=prefs();P.lock={salt:b64(salt),iv:b64(iv),wrapped:b64(w),hint:hint||'',iter:PBK};await put(P)}
+async function useRaw(raw){if(DK)return;DK=await crypto.subtle.importKey('raw',raw,'AES-GCM',false,['encrypt','decrypt']);for(const [id,rec] of encStore){try{items.set(id,await decItem(rec,DK))}catch(e){}}}
+/* アプリが裏に回ったら鍵を捨て、暗号化した状態に戻す */
+function lockSession(){if(!DK)return;flush();DK=null;for(const [id,rec] of encStore)items.set(id,rec);dropFull();
+ if(stack.some(x=>x.id&&lockedTree(x.id)))stack=[{v:'home'}];delete cur().sel;delete cur().ro;close();render()}
+function failWait(){const F=prefs().lockFail;return F&&F.until>Date.now()?Math.ceil((F.until-Date.now())/1000):0}
+function noteFail(ok){const P=prefs();if(ok){if(!P.lockFail)return;delete P.lockFail}else{const n=((P.lockFail||{}).n||0)+1;P.lockFail={n,until:n>=5?Date.now()+Math.min(900,30*2**(n-5))*1000:0}}put(P)}
+function pwDialog(o){return new Promise(res=>{
+ const L=prefs().lock;
+ ov.innerHTML=`<div class="dlg"><h3>${esc(o.title)}</h3>${o.msg?`<p>${esc(o.msg)}</p>`:''}<input id="pw1" type="password" autocomplete="${o.confirm?'new-password':'current-password'}" placeholder="${o.confirm?'新しいパスワード（4文字以上）':'パスワード'}" autocapitalize="off" autocorrect="off" spellcheck="false">${o.confirm?'<input id="pw2" type="password" autocomplete="new-password" placeholder="もう一度入力" autocapitalize="off" autocorrect="off">':''}${o.hint!==undefined?`<input id="pwh" placeholder="ヒント（任意。答えそのものは書かない）" value="${esc(o.hint)}">`:''}<div class="err" id="pwe" hidden></div>${o.showHint&&L&&L.hint?'<button class="hintb" id="pwhb" type="button">ヒントを表示</button><div class="hintt" id="pwht" hidden></div>':''}<div class="acts"><button data-r="0">キャンセル</button><button data-r="1">${esc(o.ok||'OK')}</button></div></div>`;
+ ov.classList.add('on');const p1=document.getElementById('pw1'),p2=document.getElementById('pw2'),ph=document.getElementById('pwh'),er=document.getElementById('pwe');
+ setTimeout(()=>p1.focus(),40);
+ const hb=document.getElementById('pwhb');if(hb)hb.onclick=()=>{const t=document.getElementById('pwht');t.textContent='ヒント：'+L.hint;t.hidden=false;hb.hidden=true};
+ const err=t=>{er.textContent=t;er.hidden=false};let working=false;
+ const done=async ok=>{if(!ok){close();res(null);return}if(working)return;
+  const v=p1.value;
+  if(o.confirm){if(v.length<4)return err('4文字以上で入力してください。');if(!/^[\x21-\x7e]+$/.test(v))return err('半角の英数字・記号で入力してください（空白は使えません）。');if(v!==p2.value)return err('2回の入力が一致しません。')}
+  else if(!v)return err('パスワードを入力してください。');
+  working=true;er.hidden=true;const btn=ov.querySelector('[data-r="1"]');btn.textContent='確認中…';
+  const e=o.check?await o.check(v):null;working=false;btn.textContent=o.ok||'OK';
+  if(e){err(e);p1.value='';p1.focus();return}
+  close();res({pw:v,hint:ph?ph.value.trim():undefined});
+ };
+ ov.querySelectorAll('[data-r]').forEach(b=>b.onclick=()=>done(b.dataset.r==='1'));
+ [p1,p2,ph].forEach(x=>x&&(x.onkeydown=e=>{if(e.key==='Enter')done(true)}));
+})}
+/* パスワードを確かめ、鍵（包む前のもの）を返す。解除していなければ解除もする */
+let lastRaw=null;
+async function askPassword(msg,title){lastRaw=null;
+ const r=await pwDialog({title:title||'パスワードを入力',msg,showHint:true,ok:'OK',check:async v=>{const w=failWait();if(w)return `何度も間違えたため、${w}秒後に入力できます。`;const raw=await openRaw(v);noteFail(!!raw);if(!raw)return 'パスワードが違います。';lastRaw=raw;await useRaw(raw);return null}});
+ return r?lastRaw:null}
+async function ensureUnlocked(msg){if(DK)return true;if(!prefs().lock)return false;const ok=!!await askPassword(msg||'ロックしたフォルダを開きます。');if(ok&&cur().v==='home')render();return ok}
+async function setupPassword(){
+ const r=await pwDialog({title:'パスワードを設定',msg:'ロックするすべてのフォルダに共通のパスワードです。忘れると、ロックしたフォルダの中身は二度と読めなくなります（バックアップからも）。',confirm:true,hint:'',ok:'設定する'});
+ if(!r)return false;progress('設定中…');const raw=crypto.getRandomValues(new Uint8Array(32));await wrapRaw(r.pw,raw,r.hint);await useRaw(raw);close();return true}
+async function reprotect(list,label){for(let i=0;i<list.length;i++){const d=list[i];if(list.length>3)progress(`${label} ${i+1}/${list.length}`);try{if(d.type==='image'){const b=await getBlob(d.id);if(b)await putBlob(d.id,b)}}catch(e){}await put(d)}close()}
+async function lockFolder(f){
+ if(!prefs().lock){if(!await setupPassword())return}else if(!await ensureUnlocked('フォルダをロックするには、パスワードを入力してください。'))return;
+ flush();f.locked=true;f.updated=Date.now();await put(f);await reprotect(descendants(f.id),'暗号化中');render();
+ info('ロックしました',`「${f.name}」の中身を暗号化しました。今は開いたままですが、アプリを閉じると自動でロックされます。`)}
+async function unlockFolder(f){
+ if(!await askPassword(`「${f.name}」のロックをやめると、中身は暗号化されない状態に戻ります。`))return;
+ f.locked=false;f.updated=Date.now();await put(f);await reprotect(descendants(f.id),'解除中');render();info('ロックをやめました',`「${f.name}」は通常のフォルダに戻りました。`)}
+async function changePassword(){
+ const raw=await askPassword('今のパスワードを入力してください。');if(!raw)return;
+ const r=await pwDialog({title:'新しいパスワード',confirm:true,ok:'変更する'});if(!r)return;
+ progress('変更中…');await wrapRaw(r.pw,raw,prefs().lock.hint);close();render();info('変更しました','次からは新しいパスワードで開いてください。')}
+async function changeHint(){
+ if(!await askPassword('ヒントを変更するには、パスワードを入力してください。'))return;
+ const h=await ask('ヒント','答えそのものは書かない',prefs().lock.hint||'');if(h===null)return;const P=prefs();P.lock.hint=h;put(P);render()}
+async function removePassword(){
+ if(all().some(x=>x.locked)){info('削除できません','ロックしたフォルダがあるうちは、パスワードを削除できません。');return}
+ if(!await askPassword('パスワードを削除します。'))return;const P=prefs();delete P.lock;delete P.lockFail;put(P);DK=null;render()}
+function lockSettings(){const L=prefs().lock,n=all().filter(x=>x.locked).length;
+ if(!L)return `<div class="cap">パスワード保護</div><div class="note">フォルダの「⋯」→「ロックする」で、パスワードを設定してフォルダをロックできます。ロックしたフォルダの中身は端末内で暗号化され、検索・すべてのメモ・予定にも出なくなります。</div>`;
+ return `<div class="cap">パスワード保護</div><div class="btnrow"><button class="pill" data-a="pwchange">パスワードを変更</button><button class="pill" data-a="pwhint">ヒントを変更</button>${n?'':'<button class="pill" data-a="pwremove">パスワードを削除</button>'}</div><div class="note">ロック中のフォルダ：${n}件${DK?'（今は開いています。アプリを閉じると自動でロックされます）':''}<br>ヒント：${L.hint?esc(L.hint):'なし'}<br>パスワードを忘れると、ロックしたフォルダの中身は読めなくなります。</div>`}
 
 /* ---------- events ---------- */
 let lp=null,lpFired=false,lpAt=0,lpEl=null;
@@ -683,6 +803,9 @@ app.addEventListener('click',e=>{
  if(a==='due'){const m=items.get(cur().id);if(m)dueDialog(m);return}
  if(a==='dsec'){const k=b.dataset.k;dueOpen.has(k)?dueOpen.delete(k):dueOpen.add(k);render();return}
  if(a==='badge'){toggleBadge();return}
+ if(a==='pwchange'){changePassword();return}
+ if(a==='pwhint'){changeHint();return}
+ if(a==='pwremove'){removePassword();return}
  if(a==='toastset'){const P=prefs();if(b.dataset.n==='1')delete P.toastOff;else P.toastOff=true;put(P);render();return}
  if(a==='snooze'){const P=prefs();P.snoozeUntil=Date.now()+DAY;put(P);render();return}
  if(a==='remind'){setRemind(+b.dataset.n);return}
@@ -691,11 +814,11 @@ app.addEventListener('click',e=>{
  else if(a==='search')go({v:'search',q:''});
  else if(a==='settings')go({v:'settings'});
  else if(a==='add')addMenu();
- else if(a==='folder')go({v:'list',id});
+ else if(a==='folder'){if(lockedTree(id)&&!DK){ensureUnlocked().then(ok=>{if(ok)go({v:'list',id})});return}go({v:'list',id})}
  else if(a==='crumb')crumb();
  else if(a==='export')exportFile();
  else if(a==='copy')copyJson();
- else if(a==='import')imp.click();
+ else if(a==='import'){pickerBusy=true;imp.click()}
  else if(a==='paste')pasteRestore();
 });
 app.addEventListener('keydown',e=>{if((e.key==='Enter'||e.key===' ')&&(e.target.classList.contains('row')||e.target.classList.contains('gt'))){e.preventDefault();e.target.click()}});
@@ -735,7 +858,7 @@ app.addEventListener('touchmove',e=>{
 },{passive:false});
 ['touchend','touchcancel'].forEach(n=>app.addEventListener(n,()=>{clearTimeout(lp);if(drag)endDrag()},{passive:true}));
 app.addEventListener('contextmenu',e=>{if(e.target.closest('.duec')&&!cur().ro){e.preventDefault();dueMenu();return}const r=e.target.closest('.lp[data-id]');if(!r||!items.has(r.dataset.id))return;e.preventDefault();if(canReorder()&&r.parentElement?.dataset.g&&!cur().ro){enterRO()}else itemMenu(r.dataset.id)});
-document.addEventListener('visibilitychange',()=>{if(document.hidden)flush();else{checkDue();if(cur().v==='home'&&!cur().ro&&!ov.classList.contains('on'))render()}});
+document.addEventListener('visibilitychange',()=>{if(document.hidden){flush();if(!pickerBusy)lockSession()}else{checkDue();if(cur().v==='home'&&!cur().ro&&!ov.classList.contains('on'))render()}});
 addEventListener('pagehide',flush);
 
 load().then(()=>{render();checkDue();setInterval(checkDue,20000)});
