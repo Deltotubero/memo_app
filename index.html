@@ -84,6 +84,19 @@ a.row{color:inherit;text-decoration:none}
 .lift{position:relative;z-index:3;pointer-events:none;box-shadow:0 8px 24px rgba(0,0,0,.25);background:var(--card);transform:scale(1.03);animation:none!important}
 .gt.lift{transform:scale(1.08)}
 .row.lift::before{display:none}
+.remind{margin:0 16px 18px;padding:14px 16px;border-radius:14px;background:#fff6e0;border:1px solid #f3dca0}
+.remind .rt{font-weight:700}
+.remind .rs{font-size:14px;color:#5c4a1a;margin:2px 0 10px}
+.remind .ra{display:flex;flex-wrap:wrap;gap:8px}
+.remind button{min-height:40px;padding:0 14px;border-radius:10px;font-weight:600;font-size:15px}
+.remind .rb{background:var(--acc);color:#fff}
+.remind .rl{color:#5c4a1a;background:rgba(0,0,0,.05)}
+.seg{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:4px;margin:0 16px 10px;padding:4px;background:var(--fill);border-radius:12px}
+.seg button{min-height:40px;border-radius:9px;font-size:14px;color:var(--ink)}
+.seg button[aria-pressed=true]{background:#fff;color:var(--acc);font-weight:700;box-shadow:0 1px 3px rgba(0,0,0,.12)}
+.atb{flex-wrap:wrap}
+.atb button.on{background:#e6efff}
+.dlg input[type=datetime-local]{min-height:44px;-webkit-appearance:none;appearance:none}
 .grid{display:grid;grid-template-columns:repeat(var(--n),minmax(0,1fr));gap:2px;margin:0 0 22px}
 .gt{aspect-ratio:1;position:relative;overflow:hidden;background:var(--line);cursor:pointer;-webkit-touch-callout:none;user-select:none;-webkit-user-select:none}
 .gt img{width:100%;height:100%;object-fit:cover;display:block;pointer-events:none}
@@ -152,6 +165,7 @@ const I={
  gear:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="12" cy="12" r="3"/><path d="M12 2.5v3M12 18.5v3M2.5 12h3M18.5 12h3M5.3 5.3l2.1 2.1M16.6 16.6l2.1 2.1M5.3 18.7l2.1-2.1M16.6 7.4l2.1-2.1"/></svg>',
  image:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"><rect x="3" y="5" width="18" height="14" rx="2.5"/><circle cx="9" cy="10" r="1.8"/><path d="M4 17l5-4.5 4 3.5 3-2.5 4 3.5"/></svg>',
  link:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M10 14a4.5 4.5 0 0 0 6.4 0l3-3a4.5 4.5 0 0 0-6.4-6.4l-1.2 1.2"/><path d="M14 10a4.5 4.5 0 0 0-6.4 0l-3 3a4.5 4.5 0 0 0 6.4 6.4l1.2-1.2"/></svg>',
+ cal:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><rect x="3.5" y="5" width="17" height="15.5" rx="2.5"/><path d="M3.5 10h17M8 3v4M16 3v4"/></svg>',
  back:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M15 4l-8 8 8 8"/></svg>'
 };
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
@@ -226,14 +240,14 @@ pick.onchange=async()=>{
 };
 async function addLink(parent){flush();const r=await linkDialog('','');if(!r)return;const t=Date.now();const it={id:uid(),type:'link',parent,name:r.name,url:r.url,created:t,updated:t};place(it);items.set(it.id,it);put(it);touch(parent);render()}
 function fmt(t){const d=new Date(t),n=new Date();const p=x=>String(x).padStart(2,'0');if(d.toDateString()===n.toDateString())return p(d.getHours())+':'+p(d.getMinutes());return (d.getFullYear()===n.getFullYear()?'':d.getFullYear()+'/')+(d.getMonth()+1)+'/'+d.getDate()}
-function newMemo(parent){const t=Date.now();const m={id:uid(),type:'memo',parent,title:'',body:'',created:t,updated:t};place(m);items.set(m.id,m);put(m);go({v:'edit',id:m.id,fresh:true})}
+function newMemo(parent,withDue){const t=Date.now();const m={id:uid(),type:'memo',parent,title:'',body:'',created:t,updated:t};place(m);items.set(m.id,m);put(m);go({v:'edit',id:m.id,fresh:!withDue});if(withDue)dueDialog(m)}
 async function newFolder(parent){const n=await ask('新規フォルダ','フォルダ名','');if(!n)return;const t=Date.now();const f={id:uid(),type:'folder',parent,name:n,created:t,updated:t};place(f);items.set(f.id,f);put(f);render()}
 
 /* ---------- navigation ---------- */
 const cur=()=>stack[stack.length-1];
 function go(v){leaveEditor();stack.push(v);render();scrollTo(0,0)}
 function back(){leaveEditor();if(stack.length>1)stack.pop();render()}
-function jumpFolder(id){leaveEditor();stack=[{v:'home'}];if(id===INBOX||id==='all')stack.push({v:'list',id});else if(id!==ROOT)ancestors(id).forEach(f=>stack.push({v:'list',id:f.id}));render()}
+function jumpFolder(id){leaveEditor();stack=[{v:'home'}];if(id===INBOX||id==='all'||id==='due')stack.push({v:'list',id});else if(id!==ROOT)ancestors(id).forEach(f=>stack.push({v:'list',id:f.id}));render()}
 function leaveEditor(){const c=cur();if(c.v!=='edit')return;flush();const m=items.get(c.id);if(m&&!m.title.trim()&&!m.body.trim()&&!kids(m.id).length){items.delete(m.id);delMany([m.id])}}
 function flush(){clearTimeout(saveT);if(dirty){put(dirty);dirty=null}}
 
@@ -242,14 +256,38 @@ const app=document.getElementById('app');
 function bar(left,title,right,titleBtn){return `<div class="bar">${left||'<span class="ib"></span>'}${titleBtn?`<button class="t btn" data-a="crumb">${esc(title)}</button>`:`<div class="t">${esc(title)}</div>`}${right||'<span class="ib"></span>'}</div>`}
 function backBtn(label){return `<button class="ib back" data-a="back" aria-label="戻る">${I.back}<span>${esc(label)}</span></button>`}
 function prevLabel(){const p=stack[stack.length-2];if(!p)return '';if(p.v==='home')return 'フォルダ';if(p.v==='search')return '検索';if(p.v==='list')return listName(p.id);if(p.v==='edit')return 'メモ';return ''}
-function listName(id){return id==='all'?'すべてのメモ':id===INBOX?'未分類':(items.get(id)?.name||'')}
+function listName(id){return id==='all'?'すべてのメモ':id==='due'?'予定':id===INBOX?'未分類':(items.get(id)?.name||'')}
+/* ---------- 予定日時 ---------- */
+const WD='日月火水木金土';
+const p2=x=>String(x).padStart(2,'0');
+function fmtDue(t){const d=new Date(t),n=new Date();return (d.getFullYear()===n.getFullYear()?'':d.getFullYear()+'/')+`${d.getMonth()+1}/${d.getDate()}(${WD[d.getDay()]}) ${p2(d.getHours())}:${p2(d.getMinutes())}`}
+const todayStart=()=>{const d=new Date();d.setHours(0,0,0,0);return d.getTime()};
+const dueMemos=()=>allMemos().filter(m=>m.due);
+const upcoming=()=>dueMemos().filter(m=>m.due>=todayStart()).sort((a,b)=>a.due-b.due);
+const pastDue=()=>dueMemos().filter(m=>m.due<todayStart()).sort((a,b)=>b.due-a.due);
+const toLocalInput=t=>{const d=new Date(t);return `${d.getFullYear()}-${p2(d.getMonth()+1)}-${p2(d.getDate())}T${p2(d.getHours())}:${p2(d.getMinutes())}`};
+function dueDialog(m){
+ const def=m.due||(()=>{const d=new Date();d.setDate(d.getDate()+1);d.setHours(9,0,0,0);return d.getTime()})();
+ ov.innerHTML=`<div class="dlg"><h3>予定日時</h3><input id="dt" type="datetime-local" value="${toLocalInput(def)}"><div class="err" id="de" hidden>日時を入力してください。</div><div class="acts">${m.due?'<button class="dg" data-r="x">解除</button>':''}<button data-r="0">キャンセル</button><button data-r="1">保存</button></div></div>`;
+ ov.classList.add('on');
+ ov.querySelectorAll('[data-r]').forEach(b=>b.onclick=()=>{const r=b.dataset.r;
+  if(r==='1'){const v=document.getElementById('dt').value;const t=v?new Date(v).getTime():NaN;if(isNaN(t)){document.getElementById('de').hidden=false;return}m.due=t}
+  else if(r==='x')delete m.due;
+  else{close();return}
+  close();flush();m.updated=Date.now();put(m);render()});
+}
+/* ---------- バックアップのリマインド ---------- */
+const DAY=864e5;
+function backupDue(){const P=prefs();if(!P.backupEvery||Date.now()<(P.snoozeUntil||0))return null;const base=P.lastBackup||P.remindFrom||Date.now();const d=Math.floor((Date.now()-base)/DAY);return d>=P.backupEvery?{days:d,never:!P.lastBackup}:null}
+function markBackup(){const P=prefs();P.lastBackup=Date.now();delete P.snoozeUntil;put(P)}
+function setRemind(n){const P=prefs();P.backupEvery=n;if(n&&!P.remindFrom)P.remindFrom=Date.now();delete P.snoozeUntil;put(P);render()}
 function row({id,icon,thumb,color,name,sec,cnt,more,act,href}){
  const S=cur().sel,ok=items.has(id);if(S)href=null;
  const tag=href?'a':'div',lp=ok&&!S?' lp':'';
  const at=href?`href="${esc(href)}" target="_blank" rel="noopener noreferrer"`:`role="button" tabindex="0" data-a="${act||'open'}"`;
  return `<${tag} class="row${lp}" ${at} data-id="${esc(id)}">${S&&ok?`<span class="ck${S.has(id)?' on':''}"></span>`:''}${thumb?`<img class="th" src="${esc(thumb)}" alt="" loading="lazy">`:`<span class="ico" style="color:${color}">${icon}</span>`}<span class="main"><div class="nm">${esc(name)}</div>${sec?`<div class="sec">${esc(sec)}</div>`:''}</span>${cnt!=null?`<span class="cnt">${cnt}</span>`:''}${S?'':more?`<button class="more" data-a="menu" data-id="${esc(id)}" aria-label="メニュー">⋯</button>`:'<span class="chev">›</span>'}${ok&&!S?'<span class="hdl" aria-hidden="true"><i></i><i></i><i></i></span>':''}</${tag}>`}
 function tile(it){const S=cur().sel,on=S&&S.has(it.id);return `<div class="gt${S?'':' lp'}${on?' on':''}" role="button" tabindex="0" data-a="open" data-id="${esc(it.id)}" aria-label="${esc(dname(it))}"><img src="${esc(it.thumb)}" alt="" loading="lazy">${S?`<span class="ck${on?' on':''}"></span>`:''}</div>`}
-function memoRow(m,showPath){const snip=(m.title.trim()?firstLine(m.body):(m.body||'').split('\n').map(s=>s.trim()).filter(Boolean)[1])||'';const n=kids(m.id).length;return row({id:m.id,icon:I.memo,color:'var(--sub)',name:memoTitle(m),sec:fmt(m.updated)+(n?'　添付'+n:'')+'　'+(showPath?pathOf(m.parent):snip),more:true,act:'open'})}
+function memoRow(m,showPath){const snip=(m.title.trim()?firstLine(m.body):(m.body||'').split('\n').map(s=>s.trim()).filter(Boolean)[1])||'';const n=kids(m.id).length;return row({id:m.id,icon:I.memo,color:'var(--sub)',name:memoTitle(m),sec:[m.due?'予定 '+fmtDue(m.due):fmt(m.updated),n?'添付'+n:'',showPath?pathOf(m.parent):snip].filter(Boolean).join('　'),more:true,act:'open'})}
 function entryRow(it){
  if(it.type==='memo')return memoRow(it,false);
  if(it.type==='image')return row({id:it.id,thumb:it.thumb,name:dname(it),sec:fmt(it.updated)+'　画像',more:true,act:'open'});
@@ -263,26 +301,30 @@ function home(c){
  const rf=folders(ROOT);
  const right=c.ro?`<button class="txb" data-a="rodone">完了</button>`:`<div style="display:flex"><button class="ib" data-a="search" aria-label="検索">${I.search}</button><button class="ib" data-a="vmenu" aria-label="並び順" style="font-size:22px">⋯</button></div>`;
  app.innerHTML=bar(`<button class="ib" data-a="settings" aria-label="設定">${I.gear}</button>`,'',right)+
- `<h1>フォルダ</h1>${db?'':'<div class="note">この環境では端末保存が使えないため、閉じるとデータが消えます。</div>'}`+
- `<div class="grp">${row({id:'all',icon:I.all,color:'var(--acc)',name:'すべてのメモ',cnt:allMemos().length,act:'folder'})}${row({id:INBOX,icon:I.inbox,color:'var(--acc)',name:'未分類',cnt:kids(INBOX).length,act:'folder'})}</div>`+
+ `<h1>フォルダ</h1>${db?'':'<div class="note">この環境では端末保存が使えないため、閉じるとデータが消えます。</div>'}`+remindHtml()+
+ `<div class="grp">${row({id:'all',icon:I.all,color:'var(--acc)',name:'すべてのメモ',cnt:allMemos().length,act:'folder'})}${row({id:INBOX,icon:I.inbox,color:'var(--acc)',name:'未分類',cnt:kids(INBOX).length,act:'folder'})}${row({id:'due',icon:I.cal,color:'var(--acc)',name:'予定',cnt:upcoming().length,act:'folder'})}</div>`+
  (rf.length?`<div class="cap">マイフォルダ</div><div class="grp" data-g="f">${rf.map(folderRow).join('')}</div>`:`<div class="empty">右下の＋から、メモやフォルダを作成できます。</div>`)+
  `<button class="fab" data-a="add" aria-label="追加">＋</button>`;
 }
+function remindHtml(){const r=backupDue();if(!r)return '';
+ return `<div class="remind"><div class="rt">バックアップの時期です</div><div class="rs">${r.never?'まだ一度もバックアップしていません。':`前回のバックアップから${r.days}日たちました。`}</div><div class="ra"><button class="rb" data-a="export">今すぐ書き出す</button><button class="rl" data-a="snooze">明日また知らせる</button></div></div>`}
 const prefs=()=>{let p=items.get('__prefs');if(!p){p={id:'__prefs',type:'prefs',views:{}};items.set(p.id,p)}return p};
 const viewOf=id=>prefs().views[id]||'list';
 function setView(id,v){const p=prefs();p.views[id]=v;put(p);render()}
 function list(c){
- const id=c.id;if(id!=='all'&&id!==INBOX&&!items.has(id)){back();return}
- const S=c.sel,mode=id==='all'?'list':viewOf(id),n={g3:3,g4:4,g5:5}[mode];
+ const id=c.id;if(id!=='all'&&id!=='due'&&id!==INBOX&&!items.has(id)){back();return}
+ const S=c.sel,mode=id==='all'||id==='due'?'list':viewOf(id),n={g3:3,g4:4,g5:5}[mode];
  const grp=(a,g)=>`<div class="grp"${g?` data-g="${g}"`:''}>${a.join('')}</div>`;
  let body='',vis=[];
  if(id==='all'){vis=allMemos();body=vis.length?grp(vis.map(m=>memoRow(m,true))):'<div class="empty">メモはまだありません。</div>'}
+ else if(id==='due'){const u=upcoming(),pd=pastDue();vis=[...u,...pd];
+  body=(u.length?`<div class="cap">今日以降</div>`+grp(u.map(m=>memoRow(m,true))):'')+(pd.length?`<div class="cap">過去の予定</div>`+grp(pd.map(m=>memoRow(m,true))):'')+(vis.length?'':'<div class="empty">予定日時を設定したメモがここに並びます。メモを開いて「予定日時」から設定できます。</div>')}
  else{const fs=id===INBOX?[]:folders(id),es=entries(id);
   const ims=n?es.filter(x=>x.type==='image'):[],rest=n?es.filter(x=>x.type!=='image'):es;
   vis=[...fs,...rest,...ims];
   body=(fs.length?grp(fs.map(folderRow),'f'):'')+(rest.length?grp(rest.map(entryRow),'e'):'')+(ims.length?`<div class="grid" data-g="e" style="--n:${n}">${ims.map(tile).join('')}</div>`:'')+(vis.length?'':'<div class="empty">空のフォルダです。</div>')}
  c.vis=vis.map(x=>x.id);
- const deep=!S&&id!=='all'&&id!==INBOX&&ancestors(id).length>1;
+ const deep=!S&&id!=='all'&&id!=='due'&&id!==INBOX&&ancestors(id).length>1;
  const left=S?`<button class="txb" data-a="selall">${S.size&&S.size===c.vis.length?'選択解除':'すべて選択'}</button>`:backBtn(prevLabel());
  const right=S?`<button class="txb" data-a="seldone">完了</button>`:c.ro?`<button class="txb" data-a="rodone">完了</button>`:`<div style="display:flex"><button class="ib" data-a="search" aria-label="検索">${I.search}</button><button class="ib" data-a="vmenu" aria-label="表示と選択" style="font-size:22px">⋯</button></div>`;
  app.innerHTML=bar(left,S?`${S.size}件選択`:listName(id),right,deep)+`<h1>${esc(listName(id))}</h1>${body}`+
@@ -292,18 +334,18 @@ function viewMenu(){
  const c=cur(),home=c.v==='home',p=home?ROOT:c.id,m=viewOf(p),so=sortOf(p),ck=(a,b)=>a===b?'✓ ':'';
  const o=[];
  if(!home)o.push({t:'選択',f:()=>{c.sel=new Set();render()}});
- if(p!=='all'){
+ if(p!=='all'&&p!=='due'){
   o.push({t:'並び替え（長押しでも開始）',f:()=>{c.ro=true;render()}});
   o.push({t:ck(so,'auto')+'並び順：自動（フォルダは名前順・他は新しい順）',f:()=>setSort(p,'auto')},{t:ck(so,'manual')+'並び順：手動',f:()=>setSort(p,'manual')},{t:ck(so,'name')+'並び順：名前順',f:()=>setSort(p,'name')});
  }
- if(!home&&p!=='all')o.push({t:ck(m,'list')+'リスト表示',f:()=>setView(p,'list')},{t:ck(m,'g3')+'グリッド（3列）',f:()=>setView(p,'g3')},{t:ck(m,'g4')+'グリッド（4列）',f:()=>setView(p,'g4')},{t:ck(m,'g5')+'グリッド（5列）',f:()=>setView(p,'g5')});
- sheet(p==='all'?'':'このフォルダの表示と並び順',o);
+ if(!home&&p!=='all'&&p!=='due')o.push({t:ck(m,'list')+'リスト表示',f:()=>setView(p,'list')},{t:ck(m,'g3')+'グリッド（3列）',f:()=>setView(p,'g3')},{t:ck(m,'g4')+'グリッド（4列）',f:()=>setView(p,'g4')},{t:ck(m,'g5')+'グリッド（5列）',f:()=>setView(p,'g5')});
+ sheet(p==='all'||p==='due'?'':'このフォルダの表示と並び順',o);
 }
 function setSort(p,m){const P=prefs();P.sorts=P.sorts||{};P.sorts[p]=m;put(P);render()}
 function edit(c){
  const m=items.get(c.id);if(!m){back();return}
  app.innerHTML=bar(backBtn(prevLabel()||'戻る'),'',`<button class="ib" data-a="menu" data-id="${esc(m.id)}" aria-label="メニュー" style="font-size:22px">⋯</button>`)+
- `<div class="ed"><div class="meta" id="meta"></div><input class="ttl" id="ttl" placeholder="タイトル（任意）" value="${esc(m.title)}" enterkeyhint="next"><div class="atb"><button data-a="attimg">${I.image}画像を添付</button><button data-a="attlink">${I.link}リンクを添付</button></div>${attHtml(m)}<textarea class="body" id="bd" placeholder="ここに書く">${esc(m.body)}</textarea></div>`;
+ `<div class="ed"><div class="meta" id="meta"></div><input class="ttl" id="ttl" placeholder="タイトル（任意）" value="${esc(m.title)}" enterkeyhint="next"><div class="atb"><button data-a="due" class="${m.due?'on':''}">${I.cal}${m.due?esc(fmtDue(m.due)):'予定日時'}</button><button data-a="attimg">${I.image}画像</button><button data-a="attlink">${I.link}リンク</button></div>${attHtml(m)}<textarea class="body" id="bd" placeholder="ここに書く">${esc(m.body)}</textarea></div>`;
  const meta=()=>{document.getElementById('meta').textContent='保存先：'+pathOf(m.parent)+'　更新：'+new Date(m.updated).toLocaleString('ja-JP',{month:'numeric',day:'numeric',hour:'2-digit',minute:'2-digit'})};meta();
  const ttl=document.getElementById('ttl'),bd=document.getElementById('bd');
  const ch=()=>{m.title=ttl.value;m.body=bd.value;m.updated=Date.now();dirty=m;clearTimeout(saveT);saveT=setTimeout(()=>{flush();meta()},400)};
@@ -368,9 +410,13 @@ function results(q){
   const sn=j<0?b.slice(0,60):(j>20?'…':'')+b.slice(Math.max(0,j-20),j+q.length+40)+(j+q.length+40<b.length?'…':'');
   return `<div class="row" role="button" tabindex="0" data-a="open" data-id="${esc(m.id)}"><span class="ico" style="color:var(--sub)">${I.memo}</span><span class="main"><div class="nm">${hl(memoTitle(m))}</div><div class="snip">${hl(sn)}</div><div class="path">${esc(pathOf(m.parent))}・${fmt(m.updated)}</div></span></div>`}).join('')+'</div>';
 }
+function remindSettings(){const P=prefs(),n=P.backupEvery||0;
+ const opt=[[0,'オフ'],[7,'1週間ごと'],[14,'2週間ごと'],[30,'1か月ごと']];
+ const last=P.lastBackup?new Date(P.lastBackup).toLocaleString('ja-JP',{year:'numeric',month:'numeric',day:'numeric',hour:'2-digit',minute:'2-digit'}):'まだありません';
+ return `<div class="cap">バックアップのリマインド</div><div class="seg" role="group" aria-label="リマインドの間隔">${opt.map(([v,t])=>`<button data-a="remind" data-n="${v}" aria-pressed="${n===v}">${t}</button>`).join('')}</div><div class="note">前回のバックアップ：${last}<br>設定した間隔が過ぎると、アプリを開いたときにホーム画面でお知らせします（アプリを閉じている間の通知はできません）。</div>`}
 function settings(){
  const k=t=>all().filter(x=>x.type===t).length;
- app.innerHTML=bar(backBtn('フォルダ'),'設定','')+`<h1>設定</h1><div class="cap">バックアップ（フォルダ ${k('folder')}・メモ ${k('memo')}・画像 ${k('image')}・リンク ${k('link')}）</div><div class="btnrow"><button class="pill" data-a="export">書き出す</button><button class="pill" data-a="copy">JSONをコピー</button><button class="pill" data-a="import">ファイルから復元</button><button class="pill" data-a="paste">貼り付けて復元</button></div><div class="note">「書き出す」はフォルダ構造、メモ、画像、リンクをまとめた1つのJSONファイルを作ります。iPhoneでは共有メニューから「"ファイル"に保存」を選べます。書き出せない環境では「JSONをコピー」を使い、メモアプリなどに貼り付けて保管してください。復元すると、今あるデータは置き換わります。</div><div class="note">データ保存：${db?'端末内（IndexedDB）':'利用不可（一時保存のみ）'}　画像の合計 ${mb(all().reduce((s,x)=>s+(x.type==='image'?x.size||0:0),0))||'0KB'}<br>画像は原寸のまま保存し、一覧には小さなサムネイルを表示します。写真アプリとは別のコピーなので、その分の容量を使います。</div>`;}
+ app.innerHTML=bar(backBtn('フォルダ'),'設定','')+`<h1>設定</h1><div class="cap">バックアップ（フォルダ ${k('folder')}・メモ ${k('memo')}・画像 ${k('image')}・リンク ${k('link')}）</div><div class="btnrow"><button class="pill" data-a="export">書き出す</button><button class="pill" data-a="copy">JSONをコピー</button><button class="pill" data-a="import">ファイルから復元</button><button class="pill" data-a="paste">貼り付けて復元</button></div>${remindSettings()}<div class="note">「書き出す」はフォルダ構造、メモ、画像、リンクをまとめた1つのJSONファイルを作ります。iPhoneでは共有メニューから「"ファイル"に保存」を選べます。書き出せない環境では「JSONをコピー」を使い、メモアプリなどに貼り付けて保管してください。復元すると、今あるデータは置き換わります。</div><div class="note">データ保存：${db?'端末内（IndexedDB）':'利用不可（一時保存のみ）'}　画像の合計 ${mb(all().reduce((s,x)=>s+(x.type==='image'?x.size||0:0),0))||'0KB'}<br>画像は原寸のまま保存し、一覧には小さなサムネイルを表示します。写真アプリとは別のコピーなので、その分の容量を使います。</div>`;}
 
 /* ---------- sheets & dialogs ---------- */
 const ov=document.getElementById('ov');
@@ -439,6 +485,7 @@ async function removeMany(arr){
 function addMenu(){
  const c=cur();const p=c.v==='list'?c.id:null;
  const base=q=>[{t:'メモ',f:()=>newMemo(q)},{t:'画像',f:()=>addImages(q)},{t:'リンク',f:()=>addLink(q)}];
+ if(p==='due'){newMemo(INBOX,true);return}
  if(!p||p==='all'){sheet('未分類に追加（フォルダは最上位に作成）',[...base(INBOX),{t:'フォルダ',f:()=>newFolder(ROOT)}]);return}
  if(p===INBOX){sheet('未分類に追加',base(INBOX));return}
  sheet(`「${listName(p)}」に追加`,[...base(p),{t:'フォルダ',f:()=>newFolder(p)}]);
@@ -456,14 +503,20 @@ async function dump(){
  close();return JSON.stringify({app:'memo-pwa',version:2,exportedAt:new Date().toISOString(),items:all(),blobs});
 }
 async function exportFile(){
- flush();const name='memo-backup-'+new Date().toLocaleDateString('sv-SE')+'.json';
+ flush();const d=new Date(),name=`memo-backup-${d.getFullYear()}-${p2(d.getMonth()+1)}-${p2(d.getDate())}.json`;
  const file=new File([await dump()],name,{type:'application/json'});
- try{if(navigator.canShare&&navigator.canShare({files:[file]})){await navigator.share({files:[file],title:name});return}}catch(e){if(e.name==='AbortError')return}
- try{const a=document.createElement('a');a.href=URL.createObjectURL(file);a.download=name;document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(a.href),4000)}catch(e){info('書き出せませんでした','この環境ではファイルを保存できません。「JSONをコピー」を使ってください。')}
+ if(navigator.canShare&&navigator.canShare({files:[file]})){
+  /* 画像が多いと準備に時間がかかり、iPhoneでは共有メニューを直接開けなくなるため、もう一度タップしてもらう */
+  ov.innerHTML=`<div class="dlg"><h3>書き出す準備ができました</h3><p>${esc(name)}（${mb(file.size)}）<br>次の画面で「"ファイル"に保存」→ iCloud Drive を選ぶと、端末をなくしても復元できます。</p><div class="acts"><button data-r="0">キャンセル</button><button data-r="1">保存先を選ぶ</button></div></div>`;
+  ov.classList.add('on');ov.querySelector('[data-r="0"]').onclick=close;
+  ov.querySelector('[data-r="1"]').onclick=async()=>{close();try{await navigator.share({files:[file],title:name});markBackup();render();info('書き出しました','バックアップの日時を記録しました。')}catch(e){if(e.name!=='AbortError')info('書き出せませんでした','もう一度お試しください。')}};
+  return;
+ }
+ try{const a=document.createElement('a');a.href=URL.createObjectURL(file);a.download=name;document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(a.href),4000);markBackup();render()}catch(e){info('書き出せませんでした','この環境ではファイルを保存できません。「JSONをコピー」を使ってください。')}
 }
 async function copyJson(){
  flush();const s=await dump();
- try{await navigator.clipboard.writeText(s);info('コピーしました','メモアプリなどに貼り付けて保管してください。')}
+ try{await navigator.clipboard.writeText(s);markBackup();info('コピーしました','メモアプリなどに貼り付けて保管してください。')}
  catch(e){info('自動コピーできません','下の内容をすべて選択してコピーしてください。',`<textarea readonly>${esc(s)}</textarea>`)}
 }
 const imp=document.getElementById('imp');
@@ -517,6 +570,9 @@ app.addEventListener('click',e=>{
  if(a==='menu'){e.preventDefault();e.stopPropagation();itemMenu(id);return}
  if(a==='open'){const it=items.get(id);if(it)go({v:it.type==='image'?'img':'edit',id});return}
  if(a==='attimg'){addImages(cur().id);return}
+ if(a==='due'){const m=items.get(cur().id);if(m)dueDialog(m);return}
+ if(a==='snooze'){const P=prefs();P.snoozeUntil=Date.now()+DAY;put(P);render();return}
+ if(a==='remind'){setRemind(+b.dataset.n);return}
  if(a==='attlink'){addLink(cur().id);return}
  if(a==='back')back();
  else if(a==='search')go({v:'search',q:''});
@@ -531,7 +587,7 @@ app.addEventListener('click',e=>{
 });
 app.addEventListener('keydown',e=>{if((e.key==='Enter'||e.key===' ')&&(e.target.classList.contains('row')||e.target.classList.contains('gt'))){e.preventDefault();e.target.click()}});
 /* ---------- 長押し・並び替え ---------- */
-const canReorder=()=>{const c=cur();return !c.sel&&(c.v==='home'||(c.v==='list'&&c.id!=='all'))};
+const canReorder=()=>{const c=cur();return !c.sel&&(c.v==='home'||(c.v==='list'&&c.id!=='all'&&c.id!=='due'))};
 function enterRO(){const c=cur();if(c.ro)return;c.ro=true;app.classList.add('ro');
  /* 指を離さずにそのまま動かせるよう、画面は作り直さずバーだけ差し替える */
  const r=app.querySelector('.bar > :last-child');if(r)r.outerHTML='<button class="txb" data-a="rodone">完了</button>'}
