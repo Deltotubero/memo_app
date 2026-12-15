@@ -2,7 +2,7 @@
    アプリ本体（HTML・アイコンなど）を端末に保存し、電波がなくても起動できるようにする。
    メモや画像のデータはここではなく IndexedDB に保存されている。
    アプリを更新したら VERSION を上げる。 */
-const VERSION = 'v4';
+const VERSION = 'v5';
 const CACHE = 'memo-app-' + VERSION;
 const FILES = ['./', './index.html', './manifest.webmanifest', './icon-180.png', './icon-192.png', './icon-512.png'];
 

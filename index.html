@@ -116,6 +116,11 @@ a.row{color:inherit;text-decoration:none}
 .dall{display:block;width:100%;text-align:right;padding:8px 0;color:var(--acc);font-size:14px;font-weight:600;border-top:1px solid #dce7fb;min-height:40px}
 #toast{position:fixed;left:12px;right:12px;top:calc(env(safe-area-inset-top) + 8px);z-index:30;max-width:560px;margin:0 auto;background:#1a1a1a;color:#fff;border-radius:14px;padding:14px 16px;font-weight:600;box-shadow:0 8px 24px rgba(0,0,0,.25);transform:translateY(-140%);transition:transform .25s;cursor:pointer}
 #toast.on{transform:none}
+.duec{-webkit-touch-callout:none;user-select:none;-webkit-user-select:none}
+.dfoot{display:flex;align-items:center;justify-content:space-between;gap:8px;border-top:1px solid #dce7fb}
+.dfoot .dall{border-top:0;width:auto;flex:none}
+.dhint{font-size:11px;color:var(--sub)}
+.seg.two{grid-template-columns:repeat(2,minmax(0,1fr))}
 .grid{display:grid;grid-template-columns:repeat(var(--n),minmax(0,1fr));gap:2px;margin:0 0 22px}
 .gt{aspect-ratio:1;position:relative;overflow:hidden;background:var(--line);cursor:pointer;-webkit-touch-callout:none;user-select:none;-webkit-user-select:none}
 .gt img{width:100%;height:100%;object-fit:cover;display:block;pointer-events:none}
@@ -330,7 +335,14 @@ function folderRow(f){return row({id:f.id,icon:I.folder,color:'var(--folder)',na
 function render(){const c=cur();app.classList.toggle('ro',!!c.ro);if(c.v!=='img')dropFull();({home,list,edit,search,settings,img})[c.v](c);if(c.v==='search'){const q=document.getElementById('q');if(q&&document.activeElement!==q){q.focus();const l=q.value.length;q.setSelectionRange(l,l)}}}
 
 function home(c){
- const rf=folders(ROOT);
+ const rf=folders(ROOT),S=c.sel;
+ if(S){
+  /* マイフォルダの複数選択 */
+  c.vis=rf.map(x=>x.id);
+  app.innerHTML=bar(`<button class="txb" data-a="selall">${S.size&&S.size===c.vis.length?'選択解除':'すべて選択'}</button>`,`${S.size}件選択`,`<button class="txb" data-a="seldone">完了</button>`)+
+   `<h1>フォルダ</h1><div class="cap">マイフォルダ</div><div class="grp">${rf.map(folderRow).join('')}</div><div class="padb"></div><div class="selbar"><button data-a="selmove" ${S.size?'':'disabled'}>移動</button><button class="dg" data-a="seldel" ${S.size?'':'disabled'}>削除</button></div>`;
+  return;
+ }
  const right=c.ro?`<button class="txb" data-a="rodone">完了</button>`:`<div style="display:flex"><button class="ib" data-a="search" aria-label="検索">${I.search}</button><button class="ib" data-a="vmenu" aria-label="並び順" style="font-size:22px">⋯</button></div>`;
  app.innerHTML=bar(`<button class="ib" data-a="settings" aria-label="設定">${I.gear}</button>`,'',right)+
  `<h1>フォルダ</h1>${db?'':'<div class="note">この環境では端末保存が使えないため、閉じるとデータが消えます。</div>'}`+
@@ -347,10 +359,22 @@ function dueCard(){
  const t0=todayStart(),t1=t0+DAY,t2=t1+DAY,t7=t0+7*DAY,now=Date.now();
  const all=dueMemos().filter(m=>m.due>=t0&&m.due<t7).sort((a,b)=>a.due-b.due);
  if(!all.length)return '';
- const td=all.filter(m=>m.due<t1),tm=all.filter(m=>m.due>=t1&&m.due<t2),wk=all.filter(m=>m.due>=t2);
+ const hid=hiddenDue(),hc=all.filter(m=>m.due<t1&&hid.has(m.id)).length;
+ const td=all.filter(m=>m.due<t1&&!hid.has(m.id)),tm=all.filter(m=>m.due>=t1&&m.due<t2),wk=all.filter(m=>m.due>=t2);
  const it=(m,withDay)=>`<div class="di${m.due<=now?' past':''}" role="button" tabindex="0" data-a="open" data-id="${esc(m.id)}"><span class="dt">${withDay?esc(fmtDue(m.due)):hm(m.due)}</span><span class="dn">${esc(memoTitle(m))}</span></div>`;
  const sec=(k,label,list,withDay)=>list.length?`<button class="ds" data-a="dsec" data-k="${k}" aria-expanded="${dueOpen.has(k)}"><span>${label}</span><span>${list.length}件 ${dueOpen.has(k)?'▴':'▾'}</span></button>${dueOpen.has(k)?list.map(m=>it(m,withDay)).join(''):''}`:'';
- return `<div class="duec"><div class="dh"><span>今日の予定</span><span class="dc">${td.filter(m=>m.due>now).length?`あと${td.filter(m=>m.due>now).length}件`:''}</span></div>${td.length?td.map(m=>it(m,false)).join(''):'<div class="dz">今日の予定はありません</div>'}${sec('tm','明日',tm,false)}${sec('wk','1週間以内',wk,true)}<button class="dall" data-a="folder" data-id="due">予定をすべて見る ›</button></div>`;
+ return `<div class="duec"><div class="dh"><span>今日の予定</span><span class="dc">${td.filter(m=>m.due>now).length?`あと${td.filter(m=>m.due>now).length}件`:''}</span></div>${td.length?td.map(m=>it(m,false)).join(''):'<div class="dz">今日の予定はありません</div>'}${sec('tm','明日',tm,false)}${sec('wk','1週間以内',wk,true)}<div class="dfoot"><span class="dhint">長押しでメニュー${hc?`・終わった予定${hc}件を非表示中`:''}</span><button class="dall" data-a="folder" data-id="due">予定をすべて見る ›</button></div></div>`;
+}
+/* 「終わった予定を隠す」はその日だけ有効。メモと予定日時はそのまま残る */
+function hiddenDue(){const h=prefs().hideDue;return new Set(h&&h.day===todayStart()?h.ids:[])}
+function dueMenu(){
+ const now=Date.now(),t0=todayStart(),hid=hiddenDue();
+ const done=dueMemos().filter(m=>m.due>=t0&&m.due<=now&&!hid.has(m.id));
+ sheet('今日の予定',[
+  {t:done.length?`終わった予定を隠す（${done.length}件）`:'終わった予定はありません',dis:!done.length,f:()=>{const P=prefs();P.hideDue={day:t0,ids:[...hid,...done.map(m=>m.id)]};put(P);render()}},
+  {t:hid.size?`隠した予定を元に戻す（${hid.size}件）`:'隠した予定はありません',dis:!hid.size,f:()=>{const P=prefs();delete P.hideDue;put(P);render()}},
+  {t:'予定をすべて見る',f:()=>go({v:'list',id:'due'})}
+ ]);
 }
 /* 開いている間に予定時刻になったら、画面上部に知らせる */
 let toastT=null;
@@ -365,7 +389,7 @@ function checkDue(){
  const last=Math.max(P.lastDueCheck||now,t0);
  const hit=dueMemos().filter(m=>m.due>last&&m.due<=now).sort((a,b)=>b.due-a.due);
  if(P.lastDueCheck!==now){P.lastDueCheck=now;put(P)}
- if(hit.length)toast(hit);
+ if(hit.length&&!P.toastOff)toast(hit);
  if(hit.length&&cur().v==='home'&&!cur().ro&&!ov.classList.contains('on'))render();
  updateBadge();
 }
@@ -414,7 +438,7 @@ function list(c){
 function viewMenu(){
  const c=cur(),home=c.v==='home',p=home?ROOT:c.id,m=viewOf(p),so=sortOf(p),ck=(a,b)=>a===b?'✓ ':'';
  const o=[];
- if(!home)o.push({t:'選択',f:()=>{c.sel=new Set();render()}});
+ if(!home||folders(ROOT).length)o.push({t:home?'マイフォルダを選択':'選択',f:()=>{c.sel=new Set();render()}});
  if(p!=='all'&&p!=='due'){
   o.push({t:'並び替え（長押しでも開始）',f:()=>{c.ro=true;render()}});
   o.push({t:ck(so,'auto')+'並び順：自動（フォルダは名前順・他は新しい順）',f:()=>setSort(p,'auto')},{t:ck(so,'manual')+'並び順：手動',f:()=>setSort(p,'manual')},{t:ck(so,'name')+'並び順：名前順',f:()=>setSort(p,'name')});
@@ -491,8 +515,8 @@ function results(q){
   const sn=j<0?b.slice(0,60):(j>20?'…':'')+b.slice(Math.max(0,j-20),j+q.length+40)+(j+q.length+40<b.length?'…':'');
   return `<div class="row" role="button" tabindex="0" data-a="open" data-id="${esc(m.id)}"><span class="ico" style="color:var(--sub)">${I.memo}</span><span class="main"><div class="nm">${hl(memoTitle(m))}</div><div class="snip">${hl(sn)}</div><div class="path">${esc(pathOf(m.parent))}・${fmt(m.updated)}</div></span></div>`}).join('')+'</div>';
 }
-function badgeSettings(){const on=!!prefs().badge;
- return `<div class="cap">予定のお知らせ</div><div class="btnrow"><button class="pill" data-a="badge">${on?'アイコンのバッジを消す':'アイコンにバッジを表示する'}</button></div><div class="note">${on?'表示中：':''}今日これから（時刻がまだ来ていない）予定の数を、ホーム画面のアイコンに赤い数字で表示します。最初に通知の許可が必要です（通知が届くようにはなりません）。数字はアプリを開いたときに更新されるので、しばらく開かないと古い数のままになります。</div>`}
+function badgeSettings(){const on=!!prefs().badge,tOn=!prefs().toastOff;
+ return `<div class="cap">予定のお知らせ</div><div class="note" style="margin-bottom:8px">アプリを開いている間に予定の時刻になったら、画面上部に8秒間表示する</div><div class="seg two" role="group" aria-label="時刻になったときの表示"><button data-a="toastset" data-n="1" aria-pressed="${tOn}">オン</button><button data-a="toastset" data-n="0" aria-pressed="${!tOn}">オフ</button></div><div class="btnrow"><button class="pill" data-a="badge">${on?'アイコンのバッジを消す':'アイコンにバッジを表示する'}</button></div><div class="note">${on?'表示中：':''}今日これから（時刻がまだ来ていない）予定の数を、ホーム画面のアイコンに赤い数字で表示します。最初に通知の許可が必要です（通知が届くようにはなりません）。数字はアプリを開いたときに更新されるので、しばらく開かないと古い数のままになります。</div>`}
 function remindSettings(){const P=prefs(),n=P.backupEvery||0;
  const opt=[[0,'オフ'],[7,'1週間ごと'],[14,'2週間ごと'],[30,'1か月ごと']];
  const last=P.lastBackup?new Date(P.lastBackup).toLocaleString('ja-JP',{year:'numeric',month:'numeric',day:'numeric',hour:'2-digit',minute:'2-digit'}):'まだありません';
@@ -504,7 +528,8 @@ function settings(){
 /* ---------- sheets & dialogs ---------- */
 const ov=document.getElementById('ov');
 function close(){ov.classList.remove('on');ov.innerHTML=''}
-ov.addEventListener('click',e=>{if(e.target===ov)close()});
+/* 長押しでメニューを開いた直後に指を離したときのクリックでは閉じない */
+ov.addEventListener('click',e=>{if(e.target===ov&&Date.now()-lpAt>700)close()});
 function sheet(title,opts){
  ov.innerHTML=`<div class="sh"><div class="grp">${title?`<div class="hd">${esc(title)}</div>`:''}${opts.map((o,i)=>`<button class="row ${o.l?'l':''} ${o.dg?'dg':''}" data-i="${i}" ${o.dis?'disabled':''} ${o.pad?`style="padding-left:${14+o.pad*18}px"`:''}>${o.ic||''}${esc(o.t)}</button>`).join('')}</div><div class="grp"><button class="row cancel" data-i="x">キャンセル</button></div></div>`;
  ov.classList.add('on');
@@ -540,6 +565,8 @@ function itemMenu(id){
  if(it.type==='link')opts.push({t:'リンク先を開く',f:()=>{const a=document.createElement('a');a.href=it.url;a.target='_blank';a.rel='noopener noreferrer';document.body.appendChild(a);a.click();a.remove()}},{t:'URL・表示名を編集',f:async()=>{const r=await linkDialog(it.name,it.url);if(r){it.url=r.url;it.name=r.name;it.updated=Date.now();put(it);render()}}});
  const inMemo=items.get(it.parent)?.type==='memo';
  opts.push({t:inMemo?'メモから外して別の場所へ移動':'別のフォルダへ移動',f:()=>moveTo(it)});
+ const c=cur();
+ if(!c.sel&&!inMemo&&(c.v==='list'||(c.v==='home'&&it.parent===ROOT)))opts.push({t:'ここから複数選択',f:()=>{delete c.ro;c.sel=new Set([it.id]);render()}});
  opts.push({t:'削除',dg:true,f:()=>remove(it)});
  sheet(dname(it),opts);
 }
@@ -656,6 +683,7 @@ app.addEventListener('click',e=>{
  if(a==='due'){const m=items.get(cur().id);if(m)dueDialog(m);return}
  if(a==='dsec'){const k=b.dataset.k;dueOpen.has(k)?dueOpen.delete(k):dueOpen.add(k);render();return}
  if(a==='badge'){toggleBadge();return}
+ if(a==='toastset'){const P=prefs();if(b.dataset.n==='1')delete P.toastOff;else P.toastOff=true;put(P);render();return}
  if(a==='snooze'){const P=prefs();P.snoozeUntil=Date.now()+DAY;put(P);render();return}
  if(a==='remind'){setRemind(+b.dataset.n);return}
  if(a==='attlink'){addLink(cur().id);return}
@@ -694,6 +722,8 @@ function endDrag(){
 app.addEventListener('touchstart',e=>{
  const t0=e.touches[0];sx=t0.clientX;sy=t0.clientY;lpFired=false;clearTimeout(lp);
  if(e.touches.length>1)return;
+ const card=e.target.closest('.duec');
+ if(card&&!cur().ro&&!cur().sel){lp=setTimeout(()=>{lpFired=true;lpAt=Date.now();lpEl=card;dueMenu()},500);return}
  const r=e.target.closest('.lp[data-id]');if(!r||!items.has(r.dataset.id)||e.target.closest('.more'))return;
  if(cur().ro){if(e.target.closest('.hdl')){startDrag(r);return}lp=setTimeout(()=>startDrag(r),300);return}
  lp=setTimeout(()=>{lpFired=true;lpAt=Date.now();lpEl=r;if(canReorder()&&r.parentElement?.dataset.g){enterRO();startDrag(r)}else itemMenu(r.dataset.id)},500);
@@ -704,7 +734,7 @@ app.addEventListener('touchmove',e=>{
  if(Math.abs(t.clientX-sx)>10||Math.abs(t.clientY-sy)>10)clearTimeout(lp);
 },{passive:false});
 ['touchend','touchcancel'].forEach(n=>app.addEventListener(n,()=>{clearTimeout(lp);if(drag)endDrag()},{passive:true}));
-app.addEventListener('contextmenu',e=>{const r=e.target.closest('.lp[data-id]');if(!r||!items.has(r.dataset.id))return;e.preventDefault();if(canReorder()&&r.parentElement?.dataset.g&&!cur().ro){enterRO()}else itemMenu(r.dataset.id)});
+app.addEventListener('contextmenu',e=>{if(e.target.closest('.duec')&&!cur().ro){e.preventDefault();dueMenu();return}const r=e.target.closest('.lp[data-id]');if(!r||!items.has(r.dataset.id))return;e.preventDefault();if(canReorder()&&r.parentElement?.dataset.g&&!cur().ro){enterRO()}else itemMenu(r.dataset.id)});
 document.addEventListener('visibilitychange',()=>{if(document.hidden)flush();else{checkDue();if(cur().v==='home'&&!cur().ro&&!ov.classList.contains('on'))render()}});
 addEventListener('pagehide',flush);
 
